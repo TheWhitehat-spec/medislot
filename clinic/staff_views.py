@@ -1,7 +1,6 @@
 """Nurse, doctor, lab and pharmacy screens. A visit's status decides whose screen it is on."""
 from itertools import groupby
 
-from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q

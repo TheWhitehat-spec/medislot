@@ -63,8 +63,7 @@ record for that doctor for one hour. Correcting a closed visit on the same day n
 `clinic/record_access.py`, and every request and answer stays under All records.
 
 Medimo books for patients. For doctors he does one thing: type the patient ID, and he shows the full record (visits, lab tests and
-prescriptions, newest first). An earlier version also answered questions about the record. That code is still in `clinic/assistant.py`,
-but no page uses it.
+prescriptions, newest first).
 
 ## Run
 
