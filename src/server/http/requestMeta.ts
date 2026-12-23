@@ -8,18 +8,11 @@ export interface RequestMeta {
   userAgent: string | null;
 }
 
-/**
- * Client IP comes ONLY from the header stamped by server.mjs, and only if the per-process edge
- * token matches (M4). X-Forwarded-For is never read here.
- */
-export function metaFromHeaders(h: Headers): RequestMeta {
+/** Who is asking. The IP address comes only from the header server.mjs adds, proven by its token. */
+export async function requestMeta(): Promise<RequestMeta> {
+  const h = await headers();
   const edge = env().MEDISLOT_EDGE_TOKEN;
   const stamped = h.get('x-medislot-edge');
   const ip = edge && stamped && safeEqual(stamped, edge) ? (h.get('x-medislot-client-ip') ?? 'unknown') : 'unknown';
-  const ua = h.get('user-agent');
-  return { ip, userAgent: ua ? ua.slice(0, 256) : null };
-}
-
-export async function requestMeta(): Promise<RequestMeta> {
-  return metaFromHeaders(await headers());
+  return { ip, userAgent: h.get('user-agent')?.slice(0, 256) ?? null };
 }

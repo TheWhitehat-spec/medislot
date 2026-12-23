@@ -8,7 +8,7 @@ export function formatTime(at: Date | string, tz: string): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at));
 }
 
-export function formatDay(at: Date | string, tz: string): string {
+function formatDay(at: Date | string, tz: string): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(at));
 }
 

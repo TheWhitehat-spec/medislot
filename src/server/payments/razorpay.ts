@@ -8,16 +8,19 @@ import { hmacSha256Hex, safeEqual } from '../crypto/tokens';
 
 const API = 'https://api.razorpay.com/v1';
 
+/** Stands in for the order number until the patient opens the checkout and Razorpay gives one. */
+export const NO_ORDER_YET = 'rzp_new_';
+
+/** `status` is Razorpay's HTTP status, or 0 when it could not be reached. */
 export class GatewayError extends Error {
   constructor(readonly status: number) {
-    super(`Razorpay request failed (${status || 'network'})`);
-    this.name = 'GatewayError';
+    super('Razorpay request failed');
   }
 }
 
 const Order = z.object({ id: z.string().startsWith('order_') });
-const Payment = z.object({ id: z.string().startsWith('pay_'), amount: z.number().int(), currency: z.string(), status: z.string(), order_id: z.string().nullable() });
-export type RazorpayPayment = z.infer<typeof Payment>;
+const Payment = z.object({ id: z.string().startsWith('pay_'), amount: z.number().int(), currency: z.string(), status: z.string() });
+type RazorpayPayment = z.infer<typeof Payment>;
 
 async function call<T>(schema: z.ZodType<T>, path: string, body?: object): Promise<T> {
   const { keyId, keySecret } = razorpayKeys();

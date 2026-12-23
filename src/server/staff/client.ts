@@ -26,10 +26,8 @@ export async function callStaff<T>(path: '/medimo/sync/' | '/medimo/busy/', data
   return (await res.json()) as T;
 }
 
-export type StaffPage = 'visits' | 'bills';
-
 /** A link that signs this patient in to their own record on the staff side: once, within a minute. */
-export function staffEntry(patientId: string, page: StaffPage): string {
+export function staffEntry(patientId: string, page: 'visits' | 'bills'): string {
   const body = Buffer.from(JSON.stringify({ patient: patientId, page, nonce: randomUUID(), exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url');
   return `/medimo/enter/?token=${body}.${sign('enter', body)}`;
 }

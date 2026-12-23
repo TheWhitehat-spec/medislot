@@ -1,4 +1,4 @@
-// Runs once when the server starts: refuse to boot with unsafe configuration (DESIGN §8.1, §14, M5).
+// Runs once when the server starts: refuses unsafe settings, then keeps the staff side up to date.
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { assertStartupSafety } = await import('./server/env');

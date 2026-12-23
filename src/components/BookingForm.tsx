@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import { bookAction } from '@/app/actions/booking';
 import { formatWhen } from '@/lib/format';
+import { BotCheck } from './ui';
 import { SlotPicker, type SlotsByDay } from './SlotPicker';
 
 /** Pick a day, pick a time, say why, then hold it and pay. */
@@ -29,11 +30,7 @@ export function BookingForm({
     <form action={action}>
       <input type="hidden" name="doctorId" value={doctorId} />
       <input type="hidden" name="slotStart" value={slot} />
-      <input type="hidden" name="ms_challenge" value={challengeToken} />
-      <div className="hp" aria-hidden="true">
-        <label htmlFor="website">Leave this empty</label>
-        <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" />
-      </div>
+      <BotCheck token={challengeToken} />
 
       <section className="book-section">
         <h2>Day and time</h2>

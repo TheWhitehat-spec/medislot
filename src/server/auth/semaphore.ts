@@ -1,13 +1,10 @@
 import 'server-only';
 
 export class BusyError extends Error {
-  constructor() {
-    super('Server busy');
-    this.name = 'BusyError';
-  }
+  override name = 'BusyError';
 }
 
-/** Counting semaphore with a bounded wait (M3: max concurrent argon2 ops, queue up to 1 s, then 503). */
+/** Lets `max` jobs run at once. The others wait up to `maxWaitMs`, then get a BusyError. */
 export class Semaphore {
   private active = 0;
   private readonly waiters: Array<{ resolve: () => void; timer: NodeJS.Timeout }> = [];
@@ -52,9 +49,5 @@ export class Semaphore {
     this.active--;
     const next = this.waiters.shift();
     if (next) next.resolve();
-  }
-
-  get inFlight() {
-    return this.active;
   }
 }

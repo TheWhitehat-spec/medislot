@@ -1,20 +1,9 @@
-// Shared by server.mjs and unit tests (DESIGN §17 M4). Never read X-Forwarded-For anywhere else.
+const clean = (ip) => ip?.trim().replace(/^::ffff:/, '') || 'unknown';
 
 /**
- * @param {string | undefined} socketIp remote address of the TCP connection
- * @param {string | string[] | undefined} xffHeader X-Forwarded-For as received
- * @param {number} trustedHops number of trusted reverse proxies in front of the app
- * @returns {string}
+ * The visitor's address. Anyone can write their own X-Forwarded-For, so it is read only when `hops`
+ * proxies of ours stand in front, and then only the entry the first of them added.
  */
-export function deriveClientIp(socketIp, xffHeader, trustedHops) {
-  const normalize = (ip) => String(ip || '').trim().replace(/^::ffff:/, '');
-  if (!trustedHops) return normalize(socketIp) || 'unknown';
-  const raw = Array.isArray(xffHeader) ? xffHeader.join(',') : String(xffHeader || '');
-  const chain = raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  // Each trusted proxy appends the address it saw; the client is `trustedHops` entries from the right.
-  const idx = chain.length - trustedHops;
-  return idx >= 0 && chain[idx] ? normalize(chain[idx]) : 'unknown';
+export function deriveClientIp(socketIp, forwardedFor, hops) {
+  return clean(hops ? (forwardedFor ?? '').split(',').at(-hops) : socketIp);
 }

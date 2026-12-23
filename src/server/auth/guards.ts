@@ -1,47 +1,19 @@
 import 'server-only';
-import { cookies } from 'next/headers';
-import type { SessionState } from '@/generated/prisma/enums';
-import type { ProductRole } from './policy';
-import { SESSION_COOKIE, validateSession, type SessionContext } from './session';
+import { currentSession, type SessionContext } from './session';
 
-// Authorization helpers (DESIGN §3.4). Every Server Action and Route Handler calls one of
-// requireSession / requirePublic / verifyWebhook as its first statement (CI-checked).
-
+/** Nobody is signed in, or not far enough for this page. */
 export class AuthError extends Error {
-  readonly status = 401;
-  constructor() {
-    super('Not signed in');
-    this.name = 'AuthError';
-  }
+  override name = 'AuthError';
 }
 
-export class ForbiddenError extends Error {
-  readonly status = 403;
-  constructor() {
-    super('Not allowed');
-    this.name = 'ForbiddenError';
-  }
+/** Also thrown for someone else's record, so nobody can find out which IDs exist. */
+export class NotFoundError extends Error {
+  override name = 'NotFoundError';
 }
 
-export async function currentSession(): Promise<SessionContext | null> {
-  const jar = await cookies();
-  return validateSession(jar.get(SESSION_COOKIE)?.value);
-}
-
-/** Requires a valid session in one of `states` (default: fully ACTIVE). */
-export async function requireSession(states: readonly SessionState[] = ['ACTIVE']): Promise<SessionContext> {
+/** The signed-in patient. Every action that touches patient data starts with this. */
+export async function requireSession(state: SessionContext['state'] = 'ACTIVE'): Promise<SessionContext> {
   const ctx = await currentSession();
-  if (!ctx || !states.includes(ctx.state)) throw new AuthError();
+  if (ctx?.state !== state) throw new AuthError();
   return ctx;
 }
-
-/**
- * Allowlist role check (N4): only the listed product roles pass. DEV_INSPECTOR is never a
- * ProductRole, so it is denied by every product check without needing a denylist.
- */
-export function requireRole(ctx: SessionContext, roles: readonly ProductRole[]): void {
-  if (!(roles as readonly string[]).includes(ctx.user.role)) throw new ForbiddenError();
-}
-
-/** Marks an intentionally public action (login, register, ...). Exists so the CI guard check can see intent. */
-export function requirePublic(): void {}

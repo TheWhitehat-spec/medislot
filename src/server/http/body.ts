@@ -1,13 +1,7 @@
 import 'server-only';
 
-/**
- * Read a request body as UTF-8 text, aborting once more than `maxBytes` have been received
- * (CP1-L3). Works for chunked bodies and ignores a missing or untruthful Content-Length.
- * Returns null when the cap is exceeded.
- */
+/** The request body as text, or null as soon as it is longer than `maxBytes`, whatever Content-Length says. */
 export async function readBodyCapped(request: Request, maxBytes: number): Promise<string | null> {
-  const declared = Number(request.headers.get('content-length') ?? NaN);
-  if (Number.isFinite(declared) && declared > maxBytes) return null;
   if (!request.body) return '';
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -22,5 +16,5 @@ export async function readBodyCapped(request: Request, maxBytes: number): Promis
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  return Buffer.concat(chunks).toString('utf8');
 }

@@ -1,8 +1,7 @@
 import 'server-only';
 import { CLINIC } from '@/lib/clinic';
 
-// Server-generated slot grid (DESIGN §17 M1). Clinic-wide hours until per-doctor availability
-// (DoctorAvailability, CP3) exists; a slotStart is only ever accepted if this module produced it.
+// The clinic's appointment times, in clinic hours. A time is only ever accepted if this file produced it.
 
 export interface Slot {
   start: Date;
@@ -22,7 +21,6 @@ function wallClock(at: Date, tz: string) {
 export const clinicDate = (at: Date, tz: string) => wallClock(at, tz).ymd;
 
 const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 
 /** The instant at which clinic clocks show `minutes` past midnight on `ymd`. */
 function toInstant(ymd: string, minutes: number, tz: string): Date {
@@ -39,7 +37,7 @@ const weekday = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 /** Days open for online booking: today to Saturday of the same week, never next week. */
 export function bookableDays(now: Date, tz: string): string[] {
   const today = clinicDate(now, tz);
-  // Sunday: the clinic is closed and the new week only opens on Monday (PM decision, 2026-12-22).
+  // Sunday: the clinic is closed and the new week only opens on Monday.
   if (weekday(today) === 0) return [];
   return Array.from({ length: 7 - weekday(today) }, (_, i) => addDays(today, i));
 }
@@ -53,7 +51,7 @@ export function clinicWeek(now: Date, tz: string): string[] {
 
 /** Every online slot of a clinic day, past ones included (capacity rules need the whole day). */
 export function daySlots(ymd: string, slotMinutes: number, tz: string): Slot[] {
-  if (!isYmd(ymd) || weekday(ymd) === 0) return [];
+  if (weekday(ymd) === 0) return [];
   const out: Slot[] = [];
   for (const [from, to] of [[CLINIC.opens, CLINIC.lunchFrom], [CLINIC.lunchTo, CLINIC.closes]] as const) {
     for (let m = from; m + slotMinutes <= to; m += slotMinutes) out.push({ start: toInstant(ymd, m, tz), end: toInstant(ymd, m + slotMinutes, tz) });
@@ -61,5 +59,5 @@ export function daySlots(ymd: string, slotMinutes: number, tz: string): Slot[] {
   return out;
 }
 
-/** Unpaid holds may take at most 25% of a doctor's free slots for the day, minimum 1 (H3). */
+/** Unpaid holds may take at most 25% of a doctor's free slots for the day, and always at least 1. */
 export const maxUnpaidHolds = (freeSlots: number) => Math.max(1, Math.floor(freeSlots * 0.25));

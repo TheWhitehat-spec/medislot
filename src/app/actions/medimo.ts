@@ -1,80 +1,71 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { requirePublic, requireRole, requireSession } from '@/server/auth/guards';
-import { requestMeta } from '@/server/http/requestMeta';
+import { consentField, emailField, nameField, PatientSchema, reasonField } from '@/lib/patientFields';
+import { rememberDevice } from '@/server/auth/device';
+import { requireSession } from '@/server/auth/guards';
+import { setSessionCookie } from '@/server/auth/session';
 import { timesForMedimo } from '@/server/booking/bookingService';
+import { requestMeta } from '@/server/http/requestMeta';
 import { completeSetup, MEDIMO_FORM, registerWithMedimo } from '@/server/medimo/medimoService';
-import { challenge } from '@/server/security/challenge';
-import { enforce, LIMITS, rateKeyIp } from '@/server/security/rateLimit';
-import { PRE_SESSION_COOKIE } from '@/lib/constants';
-import { emailField, patientFields, reasonField } from '@/lib/patientFields';
-import { errorState, messageFor, setDeviceCookie, setSessionCookie, str, type FormState } from './common';
+import { issueChallenge } from '@/server/security/challenge';
+import { LIMITS, overLimit, rateKeyIp } from '@/server/security/rateLimit';
+import { errorText, fieldError, messageFor, str, type FormState } from './common';
 
 const MedimoSchema = z.object({
-  fullName: patientFields.fullName,
+  fullName: nameField,
   email: emailField,
-  doctorId: z.string().uuid(),
+  doctorId: z.uuid(),
   slotStart: z.iso.datetime().nullable(),
   reason: reasonField,
-  consent: z.object({ treatment: z.boolean(), billing: z.boolean(), notifications: z.boolean() }),
+  consent: consentField,
   challengeToken: z.string().max(1000),
   honeypot: z.string().max(200),
 });
-export type MedimoRequest = z.input<typeof MedimoSchema>;
 
-/** `nextToken` replaces the single-use challenge token so Medimo can try again in the same chat. */
-export type MedimoReply = { ok: true; heldUntil: string | null; nextToken: string } | { ok: false; message: string; pickAgain?: boolean; nextToken: string };
+/** `nextToken` replaces the single-use form token, so Medimo can try again in the same chat. */
+type MedimoReply = { ok: true; heldUntil: string | null; nextToken: string } | { ok: false; message: string; pickAgain?: boolean; nextToken: string };
 
 /** This week's free times for one doctor. Public, like the doctor list: it shows times and nothing else. */
 export async function medimoTimesAction(doctorId: string): Promise<Record<string, string[] | null> | null> {
-  requirePublic();
   try {
-    const id = z.string().uuid().parse(doctorId);
-    await enforce(`times:ip:${rateKeyIp((await requestMeta()).ip)}`, LIMITS.freeTimesPerIp.limit, LIMITS.freeTimesPerIp.windowSec);
-    return await timesForMedimo(id);
+    if (!z.uuid().safeParse(doctorId).success) return null;
+    if (await overLimit(`times:ip:${rateKeyIp((await requestMeta()).ip)}`, LIMITS.freeTimesPerIp)) return null;
+    return await timesForMedimo(doctorId);
   } catch (e) {
-    errorState(e); // logs anything unexpected
+    errorText(e); // writes it to the log
     return null;
   }
 }
 
-export async function medimoRegisterAction(input: MedimoRequest): Promise<MedimoReply> {
-  requirePublic();
-  const binding = (await cookies()).get(PRE_SESSION_COOKIE)?.value ?? '';
-  const nextToken = challenge.issue(MEDIMO_FORM, binding).token;
+export async function medimoRegisterAction(input: z.input<typeof MedimoSchema>): Promise<MedimoReply> {
+  const nextToken = await issueChallenge(MEDIMO_FORM);
   try {
     const parsed = MedimoSchema.safeParse(input);
     if (!parsed.success) return { ok: false, message: 'Something on your card doesn’t look right. Please check it and try again.', nextToken };
-    const r = await registerWithMedimo({ ...parsed.data, binding }, await requestMeta());
+    const r = await registerWithMedimo(parsed.data, await requestMeta());
     if (r.ok) return { ok: true, heldUntil: r.heldUntil, nextToken };
-    return { ok: false, message: messageFor(r.code, r.retryAfterSec), pickAgain: r.code === 'SLOT_TAKEN' || r.code === 'DAY_BUSY', nextToken };
+    return { ok: false, message: messageFor(r), pickAgain: r.code === 'SLOT_TAKEN' || r.code === 'DAY_BUSY', nextToken };
   } catch (e) {
-    return { ok: false, message: errorState(e).error ?? 'Something went wrong.', nextToken };
+    return { ok: false, message: errorText(e), nextToken };
   }
 }
 
-const SetupSchema = z.object(patientFields);
-
+/** The welcome page: a new patient chooses their password and adds what the clinic needs. */
 export async function completeSetupAction(_prev: FormState, fd: FormData): Promise<FormState> {
   try {
-    const ctx = await requireSession(['SETUP_REQUIRED']);
-    requireRole(ctx, ['PATIENT']);
+    const ctx = await requireSession('SETUP_REQUIRED');
     const password = str(fd, 'password');
     if (password !== str(fd, 'confirm')) return { error: 'The two passwords do not match.' };
-    const parsed = SetupSchema.safeParse({ fullName: str(fd, 'fullName'), dob: str(fd, 'dob'), sex: str(fd, 'sex'), phone: str(fd, 'phone') });
-    if (!parsed.success) {
-      const names: Record<string, string> = { fullName: 'full name', dob: 'date of birth', sex: 'gender', phone: 'mobile number' };
-      return { error: `Please check your ${[...new Set(parsed.error.issues.map((i) => names[String(i.path[0])] ?? 'details'))].join(' and ')}.` };
-    }
-    const r = await completeSetup({ userId: ctx.user.id, sessionId: ctx.sessionId, email: ctx.user.email }, { password, ...parsed.data }, await requestMeta());
-    if (!r.ok) return { error: messageFor(r.code, r.retryAfterSec) };
-    await setSessionCookie(r.token, r.expiresAt);
-    await setDeviceCookie(ctx.user.id);
+    const parsed = PatientSchema.safeParse(Object.fromEntries(fd));
+    if (!parsed.success) return { error: fieldError(parsed.error.issues) };
+    const r = await completeSetup(ctx, { password, ...parsed.data }, await requestMeta());
+    if (!r.ok) return { error: messageFor(r) };
+    await setSessionCookie(r.session);
+    await rememberDevice(ctx.user.id);
   } catch (e) {
-    return errorState(e);
+    return { error: errorText(e) };
   }
-  redirect('/patient/book');
+  redirect('/patient/book'); // outside the try, because redirect() works by throwing
 }

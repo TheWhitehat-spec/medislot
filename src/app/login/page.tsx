@@ -1,10 +1,7 @@
 import Link from 'next/link';
-import { Shell } from '@/components/ui';
 import { Helper } from '@/components/medimo/Helper';
+import { Shell } from '@/components/ui';
 import { LoginForm } from './LoginForm';
-
-/** Guard coverage (CP1-M6): Public: sign-in form. */
-export const access = 'public';
 
 export default function LoginPage() {
   return (

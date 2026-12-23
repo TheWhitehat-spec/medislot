@@ -9,7 +9,7 @@ import { callStaff, staffLinked } from './client';
 // staff side knows each visit by its ID. Runs after a payment, when a patient opens their
 // appointments, and every 30 seconds in case the staff side was off.
 
-const OPEN: VisitStatus[] = ['BOOKED', 'CONFIRMED', 'VITALS_DONE', 'WITH_DOCTOR'];
+const OPEN: VisitStatus[] = ['BOOKED', 'VITALS_DONE', 'WITH_DOCTOR'];
 // Reception may move a visit to a later day; this side still files it under its first time.
 const FOLLOW_MS = 14 * 86_400_000;
 
@@ -23,13 +23,13 @@ const STAGES: Record<string, { status: VisitStatus; label: string }> = {
   needs_slot: { status: 'BOOKED', label: 'Paid. Reception will give you a new time' },
 };
 
-export interface Progress {
+interface Progress {
   label: string;
   /** Reception can move a visit, so its time comes from the staff side. */
   slotStart: string;
 }
 
-export async function syncStaff(patientId?: string): Promise<Map<string, Progress>> {
+async function syncStaff(patientId?: string): Promise<Map<string, Progress>> {
   const progress = new Map<string, Progress>();
   if (!staffLinked()) return progress;
   const visits = await db.visit.findMany({

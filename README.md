@@ -20,7 +20,7 @@ This is a portfolio project. It runs on one computer with test payments and made
 |---|---|
 | **Medimo, the booking assistant** | `src/app/page.tsx`, `src/components/medimo/`, `src/lib/medimo.ts`, `src/app/actions/medimo.ts`, `src/server/medimo/` |
 | **Sign-in form** | `src/app/login/`, `src/app/api/auth/login/`, and `src/app/welcome/` for the first sign-in |
-| **Manual create-account form** | `src/app/register/`, `src/app/verify-email/`, `src/app/actions/auth.ts` |
+| **Create-account form** | `src/app/register/`, `src/app/verify-email/`, `src/app/actions/auth.ts` |
 | **Razorpay payment** | `src/server/payments/`, `src/components/RazorpayCheckout.tsx`, `src/app/patient/checkout/`, `src/app/patient/pay/` |
 | Booking a time to pay for | `src/app/patient/`, `src/server/booking/`, `src/components/SlotPicker.tsx` |
 | Shared parts they all need | `src/server/` (sessions, passwords, email, database, rate limits), `prisma/`, `src/app/*.css` |
@@ -49,5 +49,3 @@ Needs Node.js 22 or newer, and port 3000 free.
 **Test payment:** card 4100 2800 0000 1007, any future date, any CVV, then **Success** on the test bank's page. Live Razorpay keys are refused.
 
 **Short demo passwords:** `DEMO_SIMPLE_PASSWORDS=true` in `.env` allows 5 characters at first sign-in.
-
-Notes such as "DESIGN §20.3" in the code refer to a design document from an earlier version, which is not included here.

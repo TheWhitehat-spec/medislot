@@ -1,5 +1,4 @@
-// Starter blocklist of very common passwords (>= 12 chars, lower-cased). Extend with a larger
-// breached-password corpus before production (tracked for CP6).
+// Very common passwords of 12 characters or more, in lower case. A short starter list.
 export const COMMON_PASSWORDS = new Set<string>([
   '123456789012',
   '1234567890123',

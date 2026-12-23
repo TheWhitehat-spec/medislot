@@ -1,23 +1,24 @@
 import { NextResponse } from 'next/server';
-import { AuthError, requireRole, requireSession } from '@/server/auth/guards';
-import { getMyIntent } from '@/server/payments/paymentService';
-import { syncQuietly } from '@/server/payments/razorpayService';
+import { AuthError, NotFoundError, requireSession } from '@/server/auth/guards';
+import { getMyPayment } from '@/server/payments/paymentService';
+import { checkPayment } from '@/server/payments/razorpayService';
 
 const json = (status: number, body: object) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
-/** The return page polls this; it reads the database, never the redirect (DESIGN §8.2). */
+/** The result page asks this every two seconds while a payment is being confirmed. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const by = { id: (await params).id };
-    let i = await getMyIntent(ctx, by);
-    if (i.status === 'CREATED' && i.provider === 'RAZORPAY') {
-      await syncQuietly({ intentId: i.intentId });
-      i = await getMyIntent(ctx, by);
+    const { user } = await requireSession();
+    const { id } = await params;
+    let payment = await getMyPayment(user.id, id);
+    if (payment.status === 'CREATED') {
+      await checkPayment(id);
+      payment = await getMyPayment(user.id, id);
     }
-    return json(200, { status: i.status, visitStatus: i.visitStatus });
+    return json(200, { status: payment.status });
   } catch (e) {
-    return e instanceof AuthError ? json(401, { error: 'SIGN_IN' }) : json(404, { error: 'NOT_FOUND' });
+    if (e instanceof AuthError) return json(401, { error: 'SIGN_IN' });
+    if (e instanceof NotFoundError) return json(404, { error: 'NOT_FOUND' });
+    throw e;
   }
 }

@@ -1,28 +1,23 @@
+import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { PRE_SESSION_COOKIE } from './lib/constants';
 
-// Per-request CSP nonce + pre-session binding cookie for the bot-challenge token.
-// NOT a security boundary for authorization (DESIGN §3.4): every action/route re-checks auth.
-
-function randomB64(bytes: number): string {
-  const a = new Uint8Array(bytes);
-  crypto.getRandomValues(a);
-  return Buffer.from(a).toString('base64url');
-}
+// Runs before every page: says which scripts, styles and frames the browser may load, and gives each
+// browser the cookie the bot check needs. It does not check sign-in; every page and action does that itself.
 
 export function proxy(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const { pathname } = request.nextUrl;
+  const nonce = randomBytes(16).toString('base64');
   const isDev = process.env.NODE_ENV !== 'production';
   // Razorpay's window is an iframe from its own site; only the checkout page may show it.
-  const checkout = request.nextUrl.pathname.startsWith('/patient/checkout/');
+  const razorpay = pathname.startsWith('/patient/checkout/') ? ' https://*.razorpay.com' : '';
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
-    `style-src 'self'${isDev ? " 'unsafe-inline'" : ` 'nonce-${nonce}'`}`,
-    "img-src 'self' data: blob:" + (checkout ? ' https://*.razorpay.com' : ''),
-    "font-src 'self'",
-    "connect-src 'self'" + (isDev ? ' ws://localhost:* ws://127.0.0.1:*' : '') + (checkout ? ' https://*.razorpay.com' : ''),
-    ...(checkout ? ['frame-src https://api.razorpay.com https://checkout.razorpay.com'] : []),
+    `style-src 'self' ${isDev ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
+    `img-src 'self' data: blob:${razorpay}`,
+    `connect-src 'self'${isDev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}${razorpay}`,
+    ...(razorpay ? ['frame-src https://api.razorpay.com https://checkout.razorpay.com'] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -30,32 +25,15 @@ export function proxy(request: NextRequest) {
     ...(isDev ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
 
-  const requestHeaders = new Headers(request.headers);
-  requestHeaders.set('x-nonce', nonce);
-  requestHeaders.set('Content-Security-Policy', csp);
+  const headers = new Headers(request.headers);
+  headers.set('Content-Security-Policy', csp); // Next.js reads the nonce from here
+  const newBrowser = request.cookies.has(PRE_SESSION_COOKIE) ? null : randomBytes(24).toString('base64url');
+  if (newBrowser) headers.set('cookie', [request.headers.get('cookie'), `${PRE_SESSION_COOKIE}=${newBrowser}`].filter(Boolean).join('; '));
 
-  let preValue = request.cookies.get(PRE_SESSION_COOKIE)?.value;
-  const needsPre = !preValue;
-  if (needsPre) {
-    preValue = randomB64(24);
-    const existing = request.headers.get('cookie');
-    requestHeaders.set('cookie', `${existing ? existing + '; ' : ''}${PRE_SESSION_COOKIE}=${preValue}`);
-  }
-
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', csp);
-  if (request.nextUrl.pathname !== '/' && !request.nextUrl.pathname.startsWith('/_next')) {
-    response.headers.set('Cache-Control', 'no-store');
-  }
-  if (needsPre && preValue) {
-    response.cookies.set(PRE_SESSION_COOKIE, preValue, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24,
-    });
-  }
+  if (pathname !== '/' && !pathname.startsWith('/_next')) response.headers.set('Cache-Control', 'no-store');
+  if (newBrowser) response.cookies.set(PRE_SESSION_COOKIE, newBrowser, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 86_400 });
   return response;
 }
 

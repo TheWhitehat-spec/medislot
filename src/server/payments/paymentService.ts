@@ -2,61 +2,54 @@ import 'server-only';
 import { db, type Tx } from '../db';
 import { env } from '../env';
 import { audit } from '../audit/audit';
-import { raiseAlert } from '../audit/alerts';
-import type { SessionContext } from '../auth/session';
-import { NotFoundError } from '../authz/access';
-import { lockDoctorDay } from '../booking/bookingService';
+import { NotFoundError } from '../auth/guards';
+import { LIVE, lockDoctorDay } from '../booking/bookingService';
 import { clinicDate } from '../domain/slots';
+import { logger } from '../log';
 import { clearPendingRequest } from '../medimo/medimoService';
-import { sendMail } from '../mail/mailer';
-import { notify } from '../notify';
+import { deliverMail, type Mail } from '../mail/mailer';
 import { syncStaffQuietly } from '../staff/sync';
 import { formatMoney, formatWhen } from '@/lib/format';
-import type { PaymentEvent } from './provider';
 
-// Only the gateway's own word marks anything paid, never the browser's: a signed webhook (mock, §8.2)
-// or the payment as Razorpay reports it to our server (§20.3).
+/** A payment as Razorpay reported it to our server. Never the browser's word for it. */
+interface PaidOrder {
+  orderId: string;
+  paymentId: string;
+  amountMinor: number;
+  currency: string;
+}
 
-export type EventOutcome = 'BOOKED' | 'PAYMENT_FAILED' | 'DUPLICATE_EVENT' | 'DUPLICATE_PAYMENT' | 'SLOT_LOST' | 'MISMATCH' | 'UNKNOWN_REF' | 'IGNORED';
+type Outcome = 'BOOKED' | 'DUPLICATE_PAYMENT' | 'SLOT_LOST' | 'MISMATCH';
 
-export async function applyPaymentEvent(provider: string, ev: PaymentEvent): Promise<EventOutcome> {
-  const found = await db.paymentIntent.findUnique({
-    where: { providerRef: ev.providerRef },
-    select: { id: true, provider: true, bill: { select: { id: true, visit: { select: { id: true, doctorId: true, slotStart: true } } } } },
+/** Records the payment and books the visit. Safe to repeat: each Razorpay payment counts once. */
+export async function applyPayment(paid: PaidOrder): Promise<void> {
+  const intent = await db.paymentIntent.findUniqueOrThrow({
+    where: { providerRef: paid.orderId },
+    select: { id: true, billId: true, bill: { select: { visit: { select: { id: true, doctorId: true, slotStart: true } } } } },
   });
-  if (!found || found.provider !== provider) return 'UNKNOWN_REF';
-  const visitRef = found.bill.visit;
-  const day = clinicDate(visitRef.slotStart, env().CLINIC_TZ);
+  const { visit } = intent.bill;
 
   const result = await db.$transaction(async (tx) => {
-    // Lock order everywhere: doctor-day -> visit -> intent -> bill.
-    await lockDoctorDay(tx, visitRef.doctorId, day);
-    await tx.$queryRaw`SELECT 1 AS ok FROM visit WHERE id = ${visitRef.id}::uuid FOR UPDATE`;
-    await tx.$queryRaw`SELECT 1 AS ok FROM payment_intent WHERE id = ${found.id}::uuid FOR UPDATE`;
-    await tx.$queryRaw`SELECT 1 AS ok FROM bill WHERE id = ${found.bill.id}::uuid FOR UPDATE`;
-    const seen = await tx.webhookEvent.findUnique({ where: { eventId: ev.eventId }, select: { id: true } });
-    if (seen) return { outcome: 'DUPLICATE_EVENT' as EventOutcome };
+    // Always locked in this order, so two payments can never wait for each other.
+    await lockDoctorDay(tx, visit.doctorId, clinicDate(visit.slotStart, env().CLINIC_TZ));
+    await tx.$queryRaw`SELECT 1 AS ok FROM visit WHERE id = ${visit.id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT 1 AS ok FROM payment_intent WHERE id = ${intent.id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT 1 AS ok FROM bill WHERE id = ${intent.billId}::uuid FOR UPDATE`;
+    if (await tx.webhookEvent.findUnique({ where: { eventId: paid.paymentId }, select: { id: true } })) return null;
 
-    const r = await settle(tx, found.id, ev);
-    await tx.webhookEvent.create({ data: { provider, eventId: ev.eventId, outcome: r.outcome } });
-    await audit({ action: `PAYMENT_${r.outcome}`, entityType: 'payment_intent', entityId: found.id, patientId: r.patientId, details: { eventId: ev.eventId, visitId: visitRef.id } }, null, tx);
+    const r = await settle(tx, intent.id, paid);
+    await tx.webhookEvent.create({ data: { provider: 'RAZORPAY', eventId: paid.paymentId, outcome: r.outcome } });
+    await audit({ action: `PAYMENT_${r.outcome}`, entityType: 'payment_intent', entityId: intent.id, patientId: r.patientId, details: { eventId: paid.paymentId, visitId: visit.id } }, null, tx);
     return r;
   });
+  if (!result) return;
 
   if (result.outcome === 'BOOKED') await syncStaffQuietly(); // reception sees it now, not in 30 seconds
-  if ('receipt' in result && result.receipt) await sendReceipt(result.receipt);
-  return result.outcome;
+  else logger.error({ intentId: intent.id, outcome: result.outcome }, 'money received that did not book a visit');
+  if (result.mail) await deliverMail(result.mail);
 }
 
-interface Receipt {
-  to: string;
-  receiptNo: string;
-  amount: string;
-  /** null when the slot was lost and the money goes to the refund queue. */
-  when: string | null;
-}
-
-async function settle(tx: Tx, intentId: string, ev: PaymentEvent): Promise<{ outcome: EventOutcome; patientId: string; receipt?: Receipt }> {
+async function settle(tx: Tx, intentId: string, paid: PaidOrder): Promise<{ outcome: Outcome; patientId: string; mail?: Mail }> {
   const intent = await tx.paymentIntent.findUniqueOrThrow({
     where: { id: intentId },
     select: {
@@ -68,103 +61,78 @@ async function settle(tx: Tx, intentId: string, ev: PaymentEvent): Promise<{ out
         select: {
           id: true,
           patientId: true,
-          subtotalMinor: true,
-          discountMinor: true,
           paidMinor: true,
-          visit: { select: { id: true, doctorId: true, status: true, slotStart: true, slotEnd: true, patient: { select: { email: true } } } },
+          visit: { select: { id: true, doctorId: true, status: true, slotStart: true, slotEnd: true } },
         },
       },
     },
   });
-  const { bill } = intent;
+  const { bill, patientUserId } = intent;
   const { visit } = bill;
-  const patientId = bill.patientId;
+  const { patientId } = bill;
+  if (paid.amountMinor !== intent.amountMinor || paid.currency !== intent.currency) return { outcome: 'MISMATCH', patientId };
 
-  if (ev.amountMinor !== intent.amountMinor || ev.currency !== intent.currency) {
-    await raiseAlert({ type: 'PAYMENT_MISMATCH', severity: 'HIGH', subjectUserId: intent.patientUserId, details: { intentId } }, tx);
-    return { outcome: 'MISMATCH', patientId };
-  }
-  if (ev.status === 'FAILED') {
-    const r = await tx.paymentIntent.updateMany({ where: { id: intentId, status: 'CREATED' }, data: { status: 'FAILED' } });
-    return { outcome: r.count ? 'PAYMENT_FAILED' : 'IGNORED', patientId };
-  }
-
+  const again = intent.status === 'SUCCEEDED';
   const receiptNo = await nextReceiptNo(tx);
-  const alreadyPaid = intent.status === 'SUCCEEDED' || bill.paidMinor >= bill.subtotalMinor - bill.discountMinor;
   const payment = await tx.payment.create({
-    data: { billId: bill.id, method: 'ONLINE', amountMinor: ev.amountMinor, receiptNo, intentId: intent.status === 'SUCCEEDED' ? null : intentId },
+    data: { billId: bill.id, method: 'ONLINE', amountMinor: paid.amountMinor, receiptNo, intentId: again ? null : intentId },
     select: { id: true },
   });
-  if (intent.status !== 'SUCCEEDED') await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'SUCCEEDED' } });
-
-  const refundLater = async (cause: 'DUPLICATE' | 'EXPIRED_HOLD') => {
-    await tx.overpayment.create({ data: { billId: bill.id, paymentId: payment.id, amountMinor: ev.amountMinor, cause } });
-    await raiseAlert({ type: 'OVERPAYMENT', severity: 'MEDIUM', subjectUserId: intent.patientUserId, details: { cause, intentId } }, tx);
-  };
-  if (alreadyPaid) {
+  const refundLater = (cause: 'DUPLICATE' | 'EXPIRED_HOLD') => tx.overpayment.create({ data: { billId: bill.id, paymentId: payment.id, amountMinor: paid.amountMinor, cause } });
+  if (again) {
     await refundLater('DUPLICATE');
     return { outcome: 'DUPLICATE_PAYMENT', patientId };
   }
+  await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'SUCCEEDED' } });
 
-  const amount = formatMoney(ev.amountMinor, ev.currency);
-  const to = visit.patient.email;
-  // PENDING_PAYMENT still owns its slot. EXPIRED can be revived only if nobody took it (§8.4).
-  let bookable = visit.status === 'PENDING_PAYMENT';
-  if (visit.status === 'EXPIRED') {
-    const clash = await tx.visit.count({
-      where: { id: { not: visit.id }, doctorId: visit.doctorId, status: { notIn: ['CANCELLED', 'EXPIRED', 'NO_SHOW'] }, slotStart: { lt: visit.slotEnd }, slotEnd: { gt: visit.slotStart } },
-    });
-    const held = await tx.slotHold.count({
-      where: { userId: { not: intent.patientUserId }, doctorId: visit.doctorId, expiresAt: { gt: new Date() }, slotStart: { lt: visit.slotEnd }, slotEnd: { gt: visit.slotStart } },
-    });
-    bookable = clash + held === 0;
-  }
-  if (!bookable) {
+  const { email: to } = await tx.user.findUniqueOrThrow({ where: { id: patientUserId }, select: { email: true } });
+  const amount = formatMoney(paid.amountMinor, paid.currency);
+  if (!(await timeStillTheirs(tx, visit, patientUserId))) {
     await refundLater('EXPIRED_HOLD');
-    await notify(intent.patientUserId, { type: 'PAYMENT_LATE', title: 'Your payment arrived after the slot was released', body: `${amount} is queued for refund (receipt ${receiptNo}). Please pick another time.` }, tx);
-    return { outcome: 'SLOT_LOST', patientId, receipt: to ? { to, receiptNo, amount, when: null } : undefined };
+    return { outcome: 'SLOT_LOST', patientId, mail: refundMail(to, amount, receiptNo) };
   }
-
   await tx.visit.update({ where: { id: visit.id }, data: { status: 'BOOKED', holdExpiresAt: null, version: { increment: 1 } } });
-  const paidMinor = bill.paidMinor + ev.amountMinor;
-  await tx.bill.update({
-    where: { id: bill.id },
-    data: { paidMinor, status: paidMinor >= bill.subtotalMinor - bill.discountMinor ? 'PAID' : 'PARTIALLY_PAID', version: { increment: 1 } },
-  });
-  await clearPendingRequest(intent.patientUserId, tx);
-  const when = formatWhen(visit.slotStart, env().CLINIC_TZ);
-  await notify(intent.patientUserId, { type: 'VISIT_BOOKED', title: 'Your appointment is booked', body: `${when}. Receipt ${receiptNo}.` }, tx);
-  return { outcome: 'BOOKED', patientId, receipt: to ? { to, receiptNo, amount, when } : undefined };
+  await tx.bill.update({ where: { id: bill.id }, data: { paidMinor: bill.paidMinor + paid.amountMinor, status: 'PAID', version: { increment: 1 } } });
+  await clearPendingRequest(patientUserId, tx);
+  return { outcome: 'BOOKED', patientId, mail: bookedMail(to, amount, receiptNo, formatWhen(visit.slotStart, env().CLINIC_TZ)) };
 }
 
-/** Gap-free: the counter row stays locked until the payment commits or rolls back. */
+/** An unpaid visit keeps its time. One that ran out gets it back only if nobody has taken it. */
+async function timeStillTheirs(tx: Tx, visit: { id: string; doctorId: string; status: string; slotStart: Date; slotEnd: Date }, userId: string): Promise<boolean> {
+  if (visit.status !== 'EXPIRED') return visit.status === 'PENDING_PAYMENT';
+  const sameTime = { doctorId: visit.doctorId, slotStart: { lt: visit.slotEnd }, slotEnd: { gt: visit.slotStart } };
+  const visits = await tx.visit.count({ where: { ...sameTime, id: { not: visit.id }, status: LIVE } });
+  const holds = await tx.slotHold.count({ where: { ...sameTime, userId: { not: userId }, expiresAt: { gt: new Date() } } });
+  return visits + holds === 0;
+}
+
+/** Receipts are numbered without gaps: the counter row is locked until the payment is saved or undone. */
 async function nextReceiptNo(tx: Tx): Promise<string> {
   const year = clinicDate(new Date(), env().CLINIC_TZ).slice(0, 4);
-  const key = `receipt:${year}`;
   const rows = await tx.$queryRaw<{ v: bigint }[]>`
-    INSERT INTO counter ("key", "nextValue") VALUES (${key}, 2)
+    INSERT INTO counter ("key", "nextValue") VALUES (${`receipt:${year}`}, 2)
     ON CONFLICT ("key") DO UPDATE SET "nextValue" = counter."nextValue" + 1
     RETURNING "nextValue" - 1 AS v`;
   return `R${year}-${String(rows[0]!.v).padStart(6, '0')}`;
 }
 
-async function sendReceipt(r: Receipt) {
-  const test = 'This was a test payment. No real money was taken.';
-  await sendMail({
-    to: r.to,
-    kind: 'NOTICE',
-    subject: r.when ? 'Your MediSlot appointment is booked' : 'Your MediSlot payment will be refunded',
-    text: r.when
-      ? `Your appointment is booked for ${r.when}.\n\nPaid: ${r.amount}\nReceipt: ${r.receiptNo}\n\n${test}\n\nSee it any time: ${env().APP_ORIGIN}/patient`
-      : `Your payment of ${r.amount} (receipt ${r.receiptNo}) arrived after your held time was released, and someone else has it now. The payment is queued for refund.\n\n${test}\n\nPick another time: ${env().APP_ORIGIN}/patient/book`,
-  });
-}
+const TEST_NOTE = 'This was a test payment. No real money was taken.';
+
+const bookedMail = (to: string, amount: string, receiptNo: string, when: string): Mail => ({
+  to,
+  subject: 'Your MediSlot appointment is booked',
+  text: `Your appointment is booked for ${when}.\n\nPaid: ${amount}\nReceipt: ${receiptNo}\n\n${TEST_NOTE}\n\nSee it any time: ${env().APP_ORIGIN}/patient`,
+});
+
+const refundMail = (to: string, amount: string, receiptNo: string): Mail => ({
+  to,
+  subject: 'Your MediSlot payment will be refunded',
+  text: `Your payment of ${amount} (receipt ${receiptNo}) arrived after your held time was released, and someone else has it now. The payment is queued for refund.\n\n${TEST_NOTE}\n\nPick another time: ${env().APP_ORIGIN}/patient/book`,
+});
 
 // ---------------------------------------------------------------------------- patient views
-export interface IntentDTO {
-  intentId: string;
-  provider: string;
-  visitId: string;
+interface MyPayment {
+  id: string;
   status: string;
   visitStatus: string;
   amountMinor: number;
@@ -175,30 +143,24 @@ export interface IntentDTO {
   receiptNo: string | null;
 }
 
-/** One of the caller's own payment intents, by id or provider reference; 404 for anyone else's. */
-export async function getMyIntent(ctx: SessionContext, by: { id: string } | { providerRef: string }): Promise<IntentDTO> {
-  if (ctx.state !== 'ACTIVE' || ctx.user.role !== 'PATIENT') throw new NotFoundError();
-  if ('id' in by && !/^[0-9a-f-]{36}$/i.test(by.id)) throw new NotFoundError();
-  const i = await db.paymentIntent.findUnique({
-    where: 'id' in by ? { id: by.id } : { providerRef: by.providerRef },
+/** One of this patient's own payments. Anyone else's is "not found". */
+export async function getMyPayment(userId: string, id: string): Promise<MyPayment> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundError();
+  const i = await db.paymentIntent.findFirst({
+    where: { id, patientUserId: userId },
     select: {
-      id: true,
-      provider: true,
-      patientUserId: true,
       status: true,
       amountMinor: true,
       currency: true,
       expiresAt: true,
-      bill: { select: { visit: { select: { id: true, status: true, slotStart: true, doctor: { select: { displayName: true } } } } } },
+      bill: { select: { visit: { select: { status: true, slotStart: true, doctor: { select: { displayName: true } } } } } },
     },
   });
-  if (!i || i.patientUserId !== ctx.user.id) throw new NotFoundError();
-  const paid = await db.payment.findUnique({ where: { intentId: i.id }, select: { receiptNo: true } });
+  if (!i) throw new NotFoundError();
+  const paid = await db.payment.findUnique({ where: { intentId: id }, select: { receiptNo: true } });
   const { visit } = i.bill;
   return {
-    intentId: i.id,
-    provider: i.provider,
-    visitId: visit.id,
+    id,
     status: i.status,
     visitStatus: visit.status,
     amountMinor: i.amountMinor,

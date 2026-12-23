@@ -1,34 +1,26 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
-import { resumePaymentAction } from '@/app/actions/booking';
-import { RoleArea } from '@/components/AppShell';
-import { ActionForm } from '@/components/forms';
 import { Helper } from '@/components/medimo/Helper';
+import { PatientArea } from '@/components/PatientArea';
 import { PaymentWatcher } from '@/components/PaymentWatcher';
-import { NotFoundError } from '@/server/authz/access';
-import type { SessionContext } from '@/server/auth/session';
 import { env } from '@/server/env';
-import { getMyIntent } from '@/server/payments/paymentService';
+import { paymentOr404 } from '../../payment';
 import { formatMoney, formatWhen } from '@/lib/format';
 
 export default async function PaymentResultPage({ params }: { params: Promise<{ intentId: string }> }) {
   const { intentId } = await params;
   return (
-    <RoleArea roles={['PATIENT']} title="Your payment">
-      {(ctx) => <Result ctx={ctx} intentId={intentId} />}
-    </RoleArea>
+    <PatientArea title="Your payment">
+      {(ctx) => <Result userId={ctx.user.id} intentId={intentId} />}
+    </PatientArea>
   );
 }
 
-async function Result({ ctx, intentId }: { ctx: SessionContext; intentId: string }) {
-  const i = await getMyIntent(ctx, { id: intentId }).catch((e: unknown) => {
-    if (e instanceof NotFoundError) notFound();
-    throw e;
-  });
+async function Result({ userId, intentId }: { userId: string; intentId: string }) {
+  const i = await paymentOr404(userId, intentId);
   const amount = formatMoney(i.amountMinor, i.currency);
   const when = formatWhen(i.slotStart, env().CLINIC_TZ);
 
-  if (i.status === 'SUCCEEDED' && !['EXPIRED', 'CANCELLED', 'PENDING_PAYMENT'].includes(i.visitStatus)) {
+  if (i.status === 'SUCCEEDED' && i.visitStatus !== 'EXPIRED') {
     return (
       <div className="max-w-xl">
         <Helper title="You’re booked!" mood="happy">
@@ -63,26 +55,16 @@ async function Result({ ctx, intentId }: { ctx: SessionContext; intentId: string
   if (i.status === 'CREATED') {
     return (
       <div className="card max-w-xl">
-        <PaymentWatcher intentId={i.intentId} />
+        <PaymentWatcher intentId={i.id} />
       </div>
     );
   }
-  const held = i.visitStatus === 'PENDING_PAYMENT';
   return (
     <div className="card max-w-xl">
-      <p className="mb-4">
-        {i.status === 'FAILED' ? 'The payment was declined, so nothing was taken.' : 'The payment was not finished in time.'}{' '}
-        {held ? `Your time on ${when} is still held for a few minutes.` : 'We’ve released the time you were holding.'}
-      </p>
-      {held ? (
-        <ActionForm action={resumePaymentAction} submit="Try paying again">
-          <input type="hidden" name="visitId" value={i.visitId} />
-        </ActionForm>
-      ) : (
-        <Link href="/patient/book" className="btn">
-          Pick another time
-        </Link>
-      )}
+      <p className="mb-4">The payment was not finished in time. We’ve released the time you were holding.</p>
+      <Link href="/patient/book" className="btn">
+        Pick another time
+      </Link>
     </div>
   );
 }

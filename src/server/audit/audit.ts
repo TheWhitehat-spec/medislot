@@ -1,37 +1,29 @@
 import 'server-only';
-import type { Role } from '@/generated/prisma/enums';
 import { db, type DbOrTx } from '../db';
 import { sha256Hex } from '../crypto/tokens';
 import type { RequestMeta } from '../http/requestMeta';
 
-export interface AuditEntry {
+interface AuditEntry {
   action: string;
   entityType: string;
-  entityId?: string | null;
-  actorUserId?: string | null;
-  actorRole?: Role | null;
-  patientId?: string | null;
-  sessionId?: string | null;
-  /** IDs and codes only — never names, contact details or clinical text. */
+  entityId?: string;
+  /** The patient who did it. Left out when the system did, or when nobody is signed in. */
+  actorUserId?: string;
+  patientId?: string;
+  sessionId?: string;
+  /** IDs and codes only: never names, contact details or clinical text. */
   details?: Record<string, string | number | boolean | null>;
 }
 
-/**
- * Append an audit row. Pass the business transaction so the audit write commits or rolls back
- * with the change it records (DESIGN §9). Hash chaining is added by the CP5 chainer.
- */
+/** Adds a row to the audit log. Pass the transaction, so the row is saved or undone with the change it records. */
 export async function audit(entry: AuditEntry, meta: RequestMeta | null, client: DbOrTx = db): Promise<void> {
+  const { sessionId, ...rest } = entry;
   await client.auditLog.create({
     data: {
-      action: entry.action,
-      entityType: entry.entityType,
-      entityId: entry.entityId ?? null,
-      actorUserId: entry.actorUserId ?? null,
-      actorRole: entry.actorRole ?? null,
-      patientId: entry.patientId ?? null,
-      ip: meta?.ip ?? null,
-      sessionIdHash: entry.sessionId ? sha256Hex(entry.sessionId).slice(0, 32) : null,
-      details: entry.details ?? {},
+      ...rest,
+      actorRole: entry.actorUserId ? 'PATIENT' : null,
+      ip: meta?.ip,
+      sessionIdHash: sessionId && sha256Hex(sessionId).slice(0, 32),
     },
   });
 }

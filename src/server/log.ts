@@ -1,7 +1,7 @@
 import 'server-only';
 import pino from 'pino';
 
-// Structured logs with a redaction list: no PHI, tokens or secrets in logs (DESIGN §3.5).
+// Logs as JSON. Anything under these names is blanked out, so no patient detail or secret is written.
 export const logger = pino({
   level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
   redact: {

@@ -1,24 +1,22 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { bookHeldAction } from '@/app/actions/booking';
-import { RoleArea } from '@/components/AppShell';
+import { ActionForm } from '@/components/ActionForm';
 import { BookingForm } from '@/components/BookingForm';
-import { ActionForm } from '@/components/forms';
 import { Helper } from '@/components/medimo/Helper';
+import { PatientArea } from '@/components/PatientArea';
 import { BOOKING_FORM, consultationFee, freeSlots, listDoctors, myHeldSlot } from '@/server/booking/bookingService';
 import { env } from '@/server/env';
 import { pendingRequest } from '@/server/medimo/medimoService';
-import { challenge } from '@/server/security/challenge';
+import { issueChallenge } from '@/server/security/challenge';
 import { HOURS_TEXT } from '@/lib/clinic';
-import { PRE_SESSION_COOKIE } from '@/lib/constants';
 import { formatMoney, formatTime, formatWhen } from '@/lib/format';
 
 export default async function BookPage({ searchParams }: { searchParams: Promise<{ doctor?: string | string[]; change?: string | string[] }> }) {
   const { doctor, change } = await searchParams;
   return (
-    <RoleArea roles={['PATIENT']} title="Book a visit">
+    <PatientArea title="Book a visit">
       {(ctx) => <Booking userId={ctx.user.id} verified={!!ctx.user.emailVerifiedAt} wanted={typeof doctor === 'string' ? doctor : null} changing={!!(doctor || change)} />}
-    </RoleArea>
+    </PatientArea>
   );
 }
 
@@ -58,7 +56,6 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
   }
   const slotsByDay = await freeSlots(chosen.id, { userId });
   const open = Object.values(slotsByDay).some((d) => d?.length);
-  const binding = (await cookies()).get(PRE_SESSION_COOKIE)?.value ?? '';
   return (
     <>
       {request && !held && (
@@ -85,7 +82,7 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
           reason={request?.reason ?? ''}
           fee={formatMoney(fee.amountMinor, fee.currency)}
           tz={tz}
-          challengeToken={challenge.issue(BOOKING_FORM, binding).token}
+          challengeToken={await issueChallenge(BOOKING_FORM)}
         />
       ) : (
         <p className="notice">

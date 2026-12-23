@@ -1,11 +1,8 @@
 import Link from 'next/link';
-import { Shell, Field } from '@/components/ui';
-import { ActionForm } from '@/components/forms';
 import { resendVerificationAction } from '@/app/actions/auth';
+import { ActionForm } from '@/components/ActionForm';
+import { Field, Shell } from '@/components/ui';
 import { VerifyEmail } from './VerifyEmail';
-
-/** Guard coverage (CP1-M6): Public: email verification link. */
-export const access = 'public';
 
 export default function VerifyEmailPage() {
   return (

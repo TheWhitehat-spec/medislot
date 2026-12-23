@@ -17,7 +17,6 @@ export function loginDetailsMail(d: { to: string; fullName: string; patientId: s
     `<tr><td style="padding:14px 20px;color:#4b6660;font-size:14px">${label}</td><td style="padding:14px 20px;text-align:right;font:600 18px Consolas,Menlo,monospace;color:#0b3b36">${esc(value)}</td></tr>`;
   return {
     to: d.to,
-    kind: 'LOGIN_DETAILS',
     subject: 'Your MediSlot patient ID and password',
     text: `Hello ${d.fullName},
 

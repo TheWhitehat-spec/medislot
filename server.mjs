@@ -1,9 +1,5 @@
-// MediSlot custom server (DESIGN §17 M4).
-// Next.js keeps a client-supplied X-Forwarded-For as-is, so per-IP rate limits and audit IPs
-// would be spoofable. This wrapper derives the client IP from the socket (plus
-// TRUSTED_PROXY_HOPS entries of X-Forwarded-For when behind trusted proxies), strips every
-// client-supplied copy of our internal headers, and stamps a per-process token so app code can
-// tell the header came from here.
+// Starts Medimo, and the staff side with it. Next.js would believe any address a visitor claims to come
+// from, so this server works out the real one and passes it on with a secret only it knows.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import next from 'next';

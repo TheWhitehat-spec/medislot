@@ -5,14 +5,14 @@ import { existsSync } from 'node:fs';
 if (existsSync('.env')) process.loadEnvFile('.env');
 
 const { devGateOpen, env } = await import('../src/server/env');
-if (!devGateOpen('MEDISLOT_DEV_MODE')) {
+if (!devGateOpen()) {
   console.error('[seed] refused: dev gate closed (needs MEDISLOT_DEV_MODE=true, NODE_ENV!=production, localhost APP_ORIGIN)');
   process.exit(1);
 }
 
 const { db } = await import('../src/server/db');
 const { hashSecret } = await import('../src/server/auth/password');
-const { CONSENT_VERSION } = await import('../src/server/auth/authService');
+const { CONSENT_VERSION } = await import('../src/lib/constants');
 
 const { DEMO_DOCTORS, DEMO_PATIENTS } = await import('./demo-accounts');
 

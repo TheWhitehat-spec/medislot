@@ -1,15 +1,14 @@
 import Link from 'next/link';
 import { resumePaymentAction } from '@/app/actions/booking';
-import { RoleArea } from '@/components/AppShell';
-import { ActionForm } from '@/components/forms';
+import { ActionForm } from '@/components/ActionForm';
 import { Helper } from '@/components/medimo/Helper';
+import { PatientArea } from '@/components/PatientArea';
 import type { SessionContext } from '@/server/auth/session';
-import { myHeldSlot } from '@/server/booking/bookingService';
-import { listMyVisits } from '@/server/dal/care';
+import { listMyVisits, myHeldSlot } from '@/server/booking/bookingService';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
 import { pendingRequest } from '@/server/medimo/medimoService';
-import { syncQuietly } from '@/server/payments/razorpayService';
+import { checkUnfinishedPayments } from '@/server/payments/razorpayService';
 import { staffLinked } from '@/server/staff/client';
 import { syncStaffQuietly } from '@/server/staff/sync';
 import { formatTime, formatWhen } from '@/lib/format';
@@ -17,32 +16,29 @@ import { formatTime, formatWhen } from '@/lib/format';
 export default async function PatientHome({ searchParams }: { searchParams: Promise<{ records?: string | string[] }> }) {
   const later = (await searchParams).records === 'later';
   return (
-    <RoleArea roles={['PATIENT']} title="My appointments">
+    <PatientArea title="My appointments">
       {(ctx) => <Appointments ctx={ctx} recordsLater={later} />}
-    </RoleArea>
+    </PatientArea>
   );
 }
 
 const STATUS: Record<string, string> = {
   PENDING_PAYMENT: 'Waiting for payment',
   BOOKED: 'Booked',
-  CONFIRMED: 'Checked in',
   VITALS_DONE: 'With the nurse',
   WITH_DOCTOR: 'With the doctor',
-  BILLING: 'At billing',
   CLOSED: 'Completed',
-  CANCELLED: 'Cancelled',
-  NO_SHOW: 'Missed',
   EXPIRED: 'Not paid in time',
 };
-const OVER = ['CLOSED', 'CANCELLED', 'NO_SHOW', 'EXPIRED'];
+const OVER = ['CLOSED', 'EXPIRED'];
 
 async function Appointments({ ctx, recordsLater }: { ctx: SessionContext; recordsLater: boolean }) {
+  const userId = ctx.user.id;
   // Paid, then closed the page? Pick that up before showing the list.
-  await syncQuietly({ userId: ctx.user.id });
-  const me = staffLinked() ? await db.patientProfile.findUnique({ where: { userId: ctx.user.id }, select: { id: true } }) : null;
+  await checkUnfinishedPayments(userId);
+  const me = staffLinked() ? await db.patientProfile.findUnique({ where: { userId }, select: { id: true } }) : null;
   const progress = me && (await syncStaffQuietly(me.id));
-  const [visits, request, held] = await Promise.all([listMyVisits(ctx), pendingRequest(ctx.user.id), myHeldSlot(ctx.user.id)]);
+  const [visits, request, held] = await Promise.all([listMyVisits(userId), pendingRequest(userId), myHeldSlot(userId)]);
   const tz = env().CLINIC_TZ;
   const seen = !!me && visits.some((v) => !['PENDING_PAYMENT', 'EXPIRED'].includes(v.status));
   const waiting = visits.some((v) => v.status === 'PENDING_PAYMENT');
@@ -79,17 +75,17 @@ async function Appointments({ ctx, recordsLater }: { ctx: SessionContext; record
       {visits.length === 0 && <p className="muted">No appointments yet. Your bookings will show up here.</p>}
       <ul className="grid gap-3">
         {visits.map((v) => (
-          <li key={v.visitId} className="card visit">
+          <li key={v.id} className="card visit">
             <div>
               <h3>{v.doctorName}</h3>
-              <p>{formatWhen(progress?.get(v.visitId)?.slotStart ?? v.slotStart, tz)}</p>
-              {v.reasonForVisit && <p className="muted">{v.reasonForVisit}</p>}
+              <p>{formatWhen(progress?.get(v.id)?.slotStart ?? v.slotStart, tz)}</p>
+              {v.reason && <p className="muted">{v.reason}</p>}
             </div>
             <div className="grid justify-items-end gap-2">
-              <span className={`status ${OVER.includes(v.status) ? 'status--off' : ''}`}>{progress?.get(v.visitId)?.label ?? STATUS[v.status] ?? v.status}</span>
+              <span className={`status ${OVER.includes(v.status) ? 'status--off' : ''}`}>{progress?.get(v.id)?.label ?? STATUS[v.status] ?? v.status}</span>
               {v.status === 'PENDING_PAYMENT' && (
                 <ActionForm action={resumePaymentAction} submit="Finish paying">
-                  <input type="hidden" name="visitId" value={v.visitId} />
+                  <input type="hidden" name="visitId" value={v.id} />
                 </ActionForm>
               )}
             </div>

@@ -1,112 +1,78 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { requireRole, requireSession } from '@/server/auth/guards';
-import { NotFoundError } from '@/server/authz/access';
+import { HONEYPOT_FIELD, TOKEN_FIELD } from '@/lib/constants';
+import { reasonField } from '@/lib/patientFields';
+import type { ServiceResult } from '@/server/auth/authService';
+import { NotFoundError, requireSession } from '@/server/auth/guards';
+import type { SessionContext } from '@/server/auth/session';
 import { bookHeldSlot, bookOnline, resumePayment } from '@/server/booking/bookingService';
 import { requestMeta } from '@/server/http/requestMeta';
 import { confirmRazorpay, startRazorpay, type RazorpayCheckout } from '@/server/payments/razorpayService';
-import { hit, LIMITS } from '@/server/security/rateLimit';
-import { PRE_SESSION_COOKIE } from '@/lib/constants';
-import { reasonField } from '@/lib/patientFields';
-import { errorState, messageFor, str, type FormState } from './common';
+import { errorText, messageFor, str, type FormState } from './common';
+
+/** Runs one booking step for the signed-in patient, then opens the checkout or says why not. */
+async function thenPay(book: (ctx: SessionContext) => Promise<ServiceResult<{ checkoutUrl: string }>>): Promise<FormState> {
+  let url: string;
+  try {
+    const r = await book(await requireSession());
+    if (!r.ok) return { error: messageFor(r) };
+    url = r.checkoutUrl;
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+  redirect(url); // outside the try, because redirect() works by throwing
+}
+
+const REASON_ERROR = 'Tell the doctor in a few words what is wrong (3 to 500 characters).';
 
 export async function bookAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  let dest: string;
-  try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const reason = reasonField.safeParse(str(fd, 'reason'));
-    if (!reason.success) return { error: 'Tell the doctor in a few words what is wrong (3 to 500 characters).' };
-    if (!str(fd, 'slotStart')) return { error: 'Pick a time first.' };
-    const r = await bookOnline(
-      ctx,
-      {
-        doctorId: str(fd, 'doctorId'),
-        slotStart: str(fd, 'slotStart'),
-        reason: reason.data,
-        challengeToken: str(fd, 'ms_challenge'),
-        honeypot: str(fd, 'website'),
-        binding: (await cookies()).get(PRE_SESSION_COOKIE)?.value ?? '',
-      },
-      await requestMeta(),
-    );
-    if (!r.ok) return { error: messageFor(r.code, r.retryAfterSec) };
-    dest = r.checkoutUrl;
-  } catch (e) {
-    return errorState(e);
-  }
-  redirect(dest);
+  const reason = reasonField.safeParse(str(fd, 'reason'));
+  if (!reason.success) return { error: REASON_ERROR };
+  const [doctorId, slotStart] = [str(fd, 'doctorId'), str(fd, 'slotStart')];
+  if (!slotStart) return { error: 'Pick a time first.' };
+  return thenPay(async (ctx) => bookOnline(ctx, { doctorId, slotStart, reason: reason.data, challengeToken: str(fd, TOKEN_FIELD), honeypot: str(fd, HONEYPOT_FIELD) }, await requestMeta()));
 }
 
 /** Pay for the time Medimo is keeping. The time comes from the server's own record, never the form. */
 export async function bookHeldAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  let dest: string;
-  try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const reason = reasonField.safeParse(str(fd, 'reason'));
-    if (!reason.success) return { error: 'Tell the doctor in a few words what is wrong (3 to 500 characters).' };
-    const r = await bookHeldSlot(ctx, reason.data, await requestMeta());
-    if (!r.ok) return { error: messageFor(r.code, r.retryAfterSec) };
-    dest = r.checkoutUrl;
-  } catch (e) {
-    return errorState(e);
-  }
-  redirect(dest);
+  const reason = reasonField.safeParse(str(fd, 'reason'));
+  if (!reason.success) return { error: REASON_ERROR };
+  return thenPay(async (ctx) => bookHeldSlot(ctx, reason.data, await requestMeta()));
 }
+
+const idField = z.uuid();
 
 export async function resumePaymentAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  let dest: string;
-  try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const r = await resumePayment(ctx, str(fd, 'visitId'), await requestMeta());
-    if (!r.ok) return { error: messageFor(r.code) };
-    dest = r.checkoutUrl;
-  } catch (e) {
-    if (e instanceof NotFoundError) return { error: messageFor('NOT_FOUND') };
-    return errorState(e);
-  }
-  redirect(dest);
+  const visitId = idField.safeParse(fd.get('visitId'));
+  return thenPay(async (ctx) => {
+    if (!visitId.success) throw new NotFoundError();
+    return resumePayment(ctx.user.id, visitId.data);
+  });
 }
 
-const intentIdField = z.string().uuid();
-const ConfirmSchema = z.object({ intentId: intentIdField, paymentId: z.string().regex(/^pay_\w{1,40}$/), signature: z.string().regex(/^[0-9a-f]{64}$/) });
-
-/** What the browser needs to open Razorpay's window. No `checkout` means it is already paid. */
+/** What the browser needs to open Razorpay's window. A `checkout` of null means it is already paid. */
 export async function startRazorpayAction(intentId: string): Promise<{ error?: string; checkout?: RazorpayCheckout | null }> {
   try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const id = intentIdField.safeParse(intentId);
-    if (!id.success) return { error: messageFor('NOT_FOUND') };
-    const lim = await hit(`rzp:${ctx.user.id}`, LIMITS.razorpayPerPatient.limit, LIMITS.razorpayPerPatient.windowSec);
-    if (!lim.allowed) return { error: messageFor('RATE_LIMITED', lim.retryAfterSec) };
-    const r = await startRazorpay(ctx, id.data);
-    return r.ok ? { checkout: r.checkout } : { error: messageFor(r.code) };
+    const { user } = await requireSession();
+    const r = await startRazorpay(user.id, idField.parse(intentId));
+    return r.ok ? { checkout: r.checkout } : { error: messageFor(r) };
   } catch (e) {
-    if (e instanceof NotFoundError) return { error: messageFor('NOT_FOUND') };
-    return errorState(e);
+    return { error: errorText(e) };
   }
 }
 
+const ConfirmSchema = z.object({ intentId: idField, paymentId: z.string().regex(/^pay_\w{1,40}$/), signature: z.string().regex(/^[0-9a-f]{64}$/) });
+
 /** The browser's report that Razorpay took the payment. Checked with Razorpay before anything is booked. */
-export async function confirmRazorpayAction(input: { intentId: string; paymentId: string; signature: string }): Promise<{ error?: string }> {
+export async function confirmRazorpayAction(input: z.input<typeof ConfirmSchema>): Promise<{ error?: string }> {
   try {
-    const ctx = await requireSession();
-    requireRole(ctx, ['PATIENT']);
-    const i = ConfirmSchema.safeParse(input);
-    if (!i.success) return { error: messageFor('PAYMENT_UNVERIFIED') };
-    const lim = await hit(`rzp:${ctx.user.id}`, LIMITS.razorpayPerPatient.limit, LIMITS.razorpayPerPatient.windowSec);
-    if (!lim.allowed) return { error: messageFor('RATE_LIMITED', lim.retryAfterSec) };
-    const r = await confirmRazorpay(ctx, i.data);
-    // Unreachable for a moment: the result page keeps asking, so do not call it a failure.
-    return r.ok || r.code === 'GATEWAY_DOWN' ? {} : { error: messageFor(r.code) };
+    const { user } = await requireSession();
+    const r = await confirmRazorpay(user.id, ConfirmSchema.parse(input));
+    // Razorpay not answering for a moment is not a failure: the result page keeps asking.
+    return r.ok || r.code === 'GATEWAY_DOWN' ? {} : { error: messageFor(r) };
   } catch (e) {
-    if (e instanceof NotFoundError) return { error: messageFor('NOT_FOUND') };
-    return errorState(e);
+    return { error: errorText(e) };
   }
 }

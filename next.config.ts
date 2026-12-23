@@ -3,7 +3,7 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  // The dev server prints Server Action arguments by default: names, emails and medical concerns (§3.5).
+  // The dev server prints Server Action arguments by default: names, emails and medical concerns.
   logging: { serverFunctions: false },
   serverExternalPackages: ['@node-rs/argon2', 'pino', 'pg', '@prisma/adapter-pg'],
   experimental: {

@@ -1,5 +1,5 @@
-// MediSlot schema — CP1 scope: identity, sessions, MFA, step-up, rate limits, audit (insert-only), alerts.
-// Later checkpoints add scheduling, clinical, billing and payment models (see docs/DESIGN.md §4).
+// Medimo's database tables. Some belong to an earlier version that also had staff pages; the staff side is
+// now a separate Django app, so Medimo leaves those tables empty.
 
 generator client {
   provider = "prisma-client"
@@ -16,7 +16,7 @@ enum Role {
   NURSE
   DOCTOR
   ADMIN
-  DEV_INSPECTOR // dev-only outbox viewer; never a product role (DESIGN §14, N4)
+  DEV_INSPECTOR // from the earlier version, unused
 }
 
 enum UserStatus {
@@ -28,7 +28,7 @@ enum UserStatus {
 enum SessionState {
   MFA_PENDING
   MFA_ENROLL_REQUIRED
-  /// Patient signed in with the temporary password Medimo emailed; may only finish setup (DESIGN 20).
+  /// Patient signed in with the temporary password Medimo emailed; may only finish setup.
   SETUP_REQUIRED
   ACTIVE
 }
@@ -179,7 +179,7 @@ model Session {
   clinicalReauthAt  DateTime?    @db.Timestamptz(3)
   /// Last time the password was re-verified in this session (patient MFA enrolment needs <= 5 min).
   passwordVerifiedAt DateTime?   @db.Timestamptz(3)
-  /// Second-factor attempts in this MFA_PENDING/enrolment session (CP1-H1: max 5, then revoked).
+  /// Second-factor attempts in this MFA_PENDING/enrolment session.
   mfaAttempts       Int          @default(0)
   ip                String?
   userAgent         String?
@@ -231,7 +231,7 @@ model RateLimitBucket {
   @@map("rate_limit_bucket")
 }
 
-/// Single-use nonces for the self-hosted challenge timing token (H3).
+/// Single-use nonces for the self-hosted bot check.
 model ChallengeNonce {
   nonce     String   @id
   expiresAt DateTime @db.Timestamptz(3)
@@ -239,7 +239,7 @@ model ChallengeNonce {
   @@map("challenge_nonce")
 }
 
-/// Append-only audit log. medislot_app: INSERT/SELECT only. Hash chaining arrives in CP5 (M2/N1).
+/// Append-only audit log. medislot_app: INSERT/SELECT only.
 model AuditLog {
   seq           BigInt   @id @default(autoincrement())
   at            DateTime @default(now()) @db.Timestamptz(3)
@@ -276,7 +276,7 @@ model Alert {
   @@map("alert")
 }
 
-/// Gap-free counters (MRN now; receipts and credit notes in CP4).
+/// Gap-free counters (patient IDs and receipts).
 model Counter {
   key       String @id
   nextValue BigInt
@@ -284,7 +284,7 @@ model Counter {
   @@map("counter")
 }
 
-/// Patient 2-step resets performed at the front desk (PM decision on CP1-M4).
+/// Patient 2-step resets performed at the front desk.
 /// ID TYPE ONLY — there is deliberately no ID-number column anywhere.
 model PatientMfaReset {
   id                String         @id @default(uuid(7)) @db.Uuid
@@ -302,7 +302,6 @@ model PatientMfaReset {
 }
 
 /// Generic two-person approval queue (requester != approver, approver = ADMIN with fresh TOTP).
-/// CP1 uses it for over-limit patient 2-step resets; CP4 adds bill adjustments.
 model ApprovalRequest {
   id                String         @id @default(uuid(7)) @db.Uuid
   type              String
@@ -333,7 +332,7 @@ model Notification {
   @@map("notification")
 }
 
-// ============================================================================ CP2: care & billing
+// ============================================================================ care and billing
 enum VisitStatus {
   PENDING_PAYMENT
   BOOKED
@@ -427,7 +426,7 @@ model Visit {
   status            VisitStatus
   version           Int            @default(0)
   holdExpiresAt     DateTime?      @db.Timestamptz(3)
-  /// Set on VITALS_DONE -> WITH_DOCTOR, never cleared; used by the care-relationship rule (H1).
+  /// Set on VITALS_DONE -> WITH_DOCTOR, never cleared.
   seenAt            DateTime?      @db.Timestamptz(3)
   reasonForVisitEnc String?
   checkedInAt       DateTime?      @db.Timestamptz(3)
@@ -475,7 +474,7 @@ model ClinicalNote {
   chiefComplaintEnc String?
   examinationEnc    String?
   diagnosisEnc      String?
-  /// Doctor-only. NEVER in a patient DTO (DESIGN §5.2).
+  /// Doctor-only. Never shown to the patient.
   internalNotesEnc  String?
   /// Patient-visible visit summary.
   patientSummaryEnc String?
@@ -600,7 +599,7 @@ model Payment {
   @@map("payment")
 }
 
-/// Admin break-glass PHI access (DESIGN §5.2): reason required, 30 min, audited + alerted.
+/// Admin break-glass access to a record: reason required, 30 min, audited + alerted.
 model BreakGlassGrant {
   id         String   @id @default(uuid(7)) @db.Uuid
   adminId    String   @db.Uuid
@@ -616,7 +615,7 @@ model BreakGlassGrant {
 
 // ============================================================================ v2: Medimo + online booking fee
 /// What a new patient told Medimo. Becomes a PatientProfile only after the patient signs in with the
-/// emailed temporary password (mailbox proven) and adds date of birth, sex and phone (DESIGN 20).
+/// emailed temporary password (mailbox proven) and adds date of birth, sex and phone.
 model PatientIntake {
   id              String        @id @default(uuid(7)) @db.Uuid
   userId          String        @unique @db.Uuid
@@ -638,7 +637,7 @@ model PatientIntake {
 }
 
 /// A time Medimo is keeping for someone who has not signed in and paid yet: one per account,
-/// replaced by a PENDING_PAYMENT visit when they go to pay (DESIGN 20.2).
+/// replaced by a PENDING_PAYMENT visit when they go to pay.
 model SlotHold {
   userId    String        @id @db.Uuid
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -694,7 +693,7 @@ model WebhookEvent {
   @@map("webhook_event")
 }
 
-/// Money received that has no bill balance or slot to apply to. Feeds the refund queue (CP4 UI).
+/// Money received that has no bill balance or slot to apply to. Waiting to be refunded.
 model Overpayment {
   id          String   @id @default(uuid(7)) @db.Uuid
   billId      String   @db.Uuid

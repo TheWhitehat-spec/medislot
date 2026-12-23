@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Patient details every registration path validates the same way. */
-export const patientFields = {
+const patientFields = {
   fullName: z.string().trim().min(2).max(120),
   dob: z
     .string()
@@ -17,5 +17,10 @@ export const patientFields = {
     .regex(/^\+?[0-9 ()-]{7,20}$/),
 };
 
+export const PatientSchema = z.object(patientFields);
+export type PatientDetails = z.infer<typeof PatientSchema>;
+export const nameField = patientFields.fullName;
 export const emailField = z.string().trim().toLowerCase().email().max(254);
 export const reasonField = z.string().trim().min(3).max(500);
+export const consentField = z.object({ treatment: z.boolean(), billing: z.boolean(), notifications: z.boolean() });
+export type Consent = z.infer<typeof consentField>;

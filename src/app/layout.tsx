@@ -8,9 +8,6 @@ import './medimo.css';
 // interface can be translated later without changing its voice. next/font serves it from our origin.
 const anek = Anek_Latin({ subsets: ['latin'], axes: ['wdth'], variable: '--font-anek', display: 'swap' });
 
-/** Guard coverage (CP1-M6): Root layout: renders no data, wraps every page. */
-export const access = 'public';
-
 export const metadata: Metadata = {
   title: 'MediSlot',
   description: 'Tell Medimo what you need and see a doctor at MediSlot.',
@@ -18,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Reading request headers makes every page dynamic so the per-request CSP nonce is applied.
+  // Reading the headers makes every page fresh, so its scripts carry this request's nonce (src/proxy.ts).
   await headers();
   return (
     <html lang="en" className={anek.variable}>
