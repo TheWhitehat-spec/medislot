@@ -4,7 +4,6 @@ It checks the name itself, the brand's contents and the family, using the short 
 """
 import re
 from difflib import SequenceMatcher
-from functools import lru_cache
 
 from .drug_families import BRANDS, FAMILIES, FULL_NAME, RELATED, SAME_AS
 
@@ -35,7 +34,6 @@ def _close(a, b):
     return min(len(a), len(b)) > 5 and a[:2] == b[:2] and SequenceMatcher(None, a, b).ratio() >= .88
 
 
-@lru_cache(maxsize=2000)
 def _correct(word):
     return max((k for k in KNOWN if _close(word, k)), key=lambda k: SequenceMatcher(None, word, k).ratio(), default=word)
 
@@ -64,7 +62,7 @@ def _read(text):
     for word in words:
         if word in ALIASES:
             families.add(ALIASES[word])
-        elif word in FAMILY_OF or word in SAME_AS or word in KNOWN and word not in BRANDS:
+        elif word in KNOWN and word not in BRANDS:
             medicines[SAME_AS.get(word, word)] = ''
         elif word not in BRANDS and len(word) > 2:
             unknown.add(word)

@@ -105,9 +105,9 @@ def doctor_light(request):
     """Hold or Send patients: only changes the light at reception."""
     if request.POST.get('light') not in ('hold', 'send'):
         raise Http404
-    get_object_or_404(Doctor, user=request.user)
-    Doctor.objects.filter(user=request.user).update(
-        held_on=timezone.localdate() if request.POST['light'] == 'hold' else None)
+    held_on = timezone.localdate() if request.POST['light'] == 'hold' else None
+    if not Doctor.objects.filter(user=request.user).update(held_on=held_on):
+        raise Http404
     return redirect('doctor_room')
 
 
@@ -138,7 +138,7 @@ def doctor_room(request):
 @doctor_only
 def consultation(request, pk):
     visit = get_object_or_404(
-        Appointment.objects.select_related('patient', 'doctor'), pk=pk, doctor__user=request.user,
+        Appointment.objects.select_related('patient'), pk=pk, doctor__user=request.user,
         status__in=[S.DOCTOR, S.LAB, S.COMPLETED])
     if not record_access.may_open(request.user, visit.patient):
         return _locked(request, visit.patient)
@@ -165,9 +165,8 @@ def consultation(request, pk):
     parts = [part for part in (form, medicines, new_tests) if part is not None]
     if request.method == 'POST' and all([part.is_valid() for part in parts]):
         with transaction.atomic():
-            saved = form.save()
+            form.save()
             if medicines is not None:
-                medicines.instance = saved
                 medicines.save()
             if new_tests is not None:
                 new_tests.save()
@@ -180,7 +179,7 @@ def consultation(request, pk):
         'visit': visit, 'patient': visit.patient, 'form': form, 'medicines': medicines, 'new_tests': new_tests,
         'record': record, 'order': order, 'history': history,
         'clashes': clashes(record) if record.pk and visit.status != S.COMPLETED else [],
-        'invalid': any(not part.is_valid() for part in parts) if request.method == 'POST' else False,
+        'invalid': request.method == 'POST',  # a valid one has returned by now
         'closed_today': visit.closed_at and timezone.localdate(visit.closed_at) == timezone.localdate()})
 
 

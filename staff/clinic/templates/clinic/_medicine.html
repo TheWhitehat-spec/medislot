@@ -1,6 +1,5 @@
 <div class="medicine">
   {% for h in f.hidden_fields %}{{ h }}{% endfor %}
-  {% for e in f.non_field_errors %}<p class="error">{{ e }}</p>{% endfor %}
   {% include 'clinic/_field.html' with field=f.medicine %}
   {% include 'clinic/_field.html' with field=f.dosage %}
   {% include 'clinic/_field.html' with field=f.frequency %}

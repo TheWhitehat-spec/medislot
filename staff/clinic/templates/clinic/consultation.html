@@ -51,7 +51,9 @@
   <p><a href="{% url 'doctor_record' patient.uid %}">Open the full medical record</a></p>
   {% for v in history %}
   <details class="past" {% if forloop.first %}open{% endif %}><summary>{{ v.date|date:"j M Y" }}, {{ v.doctor.name }}</summary>
-    {% include 'clinic/_visit_details.html' %}
+    <dl>{% include 'clinic/_visit_details.html' %}
+      {% for t in v.lab_tests.all %}<dt>Lab test: {{ t.name }}</dt><dd>{% if t.result_at %}{{ t.result|linebreaksbr }}{% else %}{{ t.progress }}{% endif %}</dd>{% endfor %}
+      {% for m in v.record.prescriptions.all %}{% if forloop.first %}<dt>Medicines</dt>{% endif %}<dd>{{ m.medicine }} {{ m.dosage }}, {{ m.frequency }}, {{ m.duration }}</dd>{% endfor %}</dl>
   </details>
   {% empty %}<p class="muted">First visit to the clinic.</p>{% endfor %}
 </aside>

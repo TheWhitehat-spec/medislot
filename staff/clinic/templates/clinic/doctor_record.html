@@ -9,12 +9,7 @@
 <section class="record"><h2>Visits</h2>
 {% for v in visits %}
 <article><h3>{{ v.date|date:"j M Y" }}, {{ v.doctor.name }}{% if v.status != 'completed' %} <span class="tag">{{ v.get_status_display }}</span>{% endif %}</h3>
-  <dl><dt>Reason</dt><dd>{{ v.reason|linebreaksbr }}</dd>
-    {% if v.vitals %}<dt>Vitals</dt><dd>{% for label, value in v.vitals.readings %}{{ label }} {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
-    {% if v.record %}<dt>Diagnosis</dt><dd>{{ v.record.diagnosis|default:'Not recorded'|linebreaksbr }}</dd>
-      {% if v.record.clinical_notes %}<dt>Clinical notes</dt><dd>{{ v.record.clinical_notes|linebreaksbr }}</dd>{% endif %}
-      {% if v.record.treatment %}<dt>Treatment</dt><dd>{{ v.record.treatment|linebreaksbr }}</dd>{% endif %}
-      {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.get_outcome_display }}. {{ v.record.referral_details|linebreaksbr }}</dd>{% endif %}{% endif %}</dl></article>
+  <dl>{% include 'clinic/_visit_details.html' %}</dl></article>
 {% empty %}<p class="muted">No visits yet.</p>{% endfor %}</section>
 <section class="record"><h2>Lab tests</h2>
 {% if tests %}<table>{% for t in tests %}<tr><td>{{ t.appointment.date|date:"j M Y" }}</td><td><strong>{{ t.name }}</strong><br>{% if t.result_at %}{{ t.result|linebreaksbr }}{% else %}<span class="muted">{{ t.progress }}</span>{% endif %}</td></tr>{% endfor %}</table>

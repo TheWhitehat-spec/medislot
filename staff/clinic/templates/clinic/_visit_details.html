@@ -1,8 +1,6 @@
-<dl><dt>Reason</dt><dd>{{ v.reason|linebreaksbr }}</dd>
-    {% if v.vitals %}<dt>Vitals</dt><dd>{% for label, value in v.vitals.readings %}{{ label }} {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
-    {% for t in v.lab_tests.all %}<dt>Lab test: {{ t.name }}</dt><dd>{% if t.result_at %}{{ t.result|linebreaksbr }}{% else %}{{ t.progress }}{% endif %}</dd>{% endfor %}
-    {% if v.record %}{% if v.record.clinical_notes %}<dt>Clinical notes</dt><dd>{{ v.record.clinical_notes|linebreaksbr }}</dd>{% endif %}
-      {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.get_outcome_display }}. {{ v.record.referral_details|linebreaksbr }}</dd>{% endif %}<dt>Diagnosis</dt><dd>{{ v.record.diagnosis|default:'Not recorded'|linebreaksbr }}</dd>
-      {% if v.record.treatment %}<dt>Treatment</dt><dd>{{ v.record.treatment|linebreaksbr }}</dd>{% endif %}
-      {% for m in v.record.prescriptions.all %}{% if forloop.first %}<dt>Medicines</dt>{% endif %}<dd>{{ m.medicine }} {{ m.dosage }}, {{ m.frequency }}, {{ m.duration }}</dd>{% endfor %}
-    {% else %}<dd class="muted">No notes were recorded.</dd>{% endif %}</dl>
+<dt>Reason</dt><dd>{{ v.reason|linebreaksbr }}</dd>
+{% if v.vitals %}<dt>Vitals</dt><dd>{% for label, value in v.vitals.readings %}{{ label }} {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+{% if v.record %}<dt>Diagnosis</dt><dd>{{ v.record.diagnosis|default:'Not recorded'|linebreaksbr }}</dd>
+  {% if v.record.clinical_notes %}<dt>Clinical notes</dt><dd>{{ v.record.clinical_notes|linebreaksbr }}</dd>{% endif %}
+  {% if v.record.treatment %}<dt>Treatment</dt><dd>{{ v.record.treatment|linebreaksbr }}</dd>{% endif %}
+  {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.get_outcome_display }}. {{ v.record.referral_details|linebreaksbr }}</dd>{% endif %}{% endif %}
