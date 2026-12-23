@@ -15,7 +15,6 @@ def _move(order, from_statuses, to_status, **fields):
     moved = PharmacyOrder.objects.filter(pk=order.pk, status__in=from_statuses).update(status=to_status, **fields)
     if not moved:
         raise BookingError('This prescription has moved on. Check its current status.')
-    order.refresh_from_db()
 
 
 def start(order):
@@ -33,12 +32,14 @@ def last_price(medicine, dosage):
 
 @transaction.atomic
 def make_bill(order, formset):
+    """Save the quantities and prices. Returns the total to pay."""
     formset.save()
     exact = sum((m.line_total for m in order.medicines), Decimal(0))
     total = int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     if total < 1:
         raise BookingError('The bill is empty. If the patient is not buying here, choose "Not buying here".')
     _move(order, [PS.OPEN, PS.BILLED], PS.BILLED, total=total)
+    return total
 
 
 @transaction.atomic
@@ -48,7 +49,6 @@ def take_cash(order, expected_total, received_by):
         status=Payment.Status.PAID, amount=order.total or 0, received_by=received_by, paid_at=timezone.now())
     if str(order.total) != expected_total or not settle(payment):
         raise BookingError('This bill has changed or is already paid. Check it and try again.')
-    order.refresh_from_db()
 
 
 def settle(payment):
@@ -63,7 +63,7 @@ def hand_over(order):
 
 
 def decline(order):
-    _move(order, [PS.NEW, PS.OPEN, PS.BILLED], PS.DECLINED, finished_at=timezone.now())
+    _move(order, [PS.OPEN, PS.BILLED], PS.DECLINED, finished_at=timezone.now())
 
 
 # The same interface as lab_billing, used by payments.start_bill_payment.
@@ -73,17 +73,14 @@ def amount_due(appointment):
     return order.total if order else 0
 
 
-def attach(payment):
-    pass
-
-
 def lines(payment):
     rows, exact = [], Decimal(0)
     for m in Prescription.objects.filter(record__appointment=payment.appointment_id, quantity__gt=0).order_by('id'):
         rows.append((f'{m.medicine} {m.dosage}', f'{m.quantity} × ₹{m.unit_price} = ₹{m.line_total}'))
         exact += m.line_total
-    if exact != payment.amount:
-        rows.append(('Rounding', f'₹{payment.amount - exact:+.2f}'.replace('₹+', '+₹').replace('₹-', '-₹')))
+    rounding = payment.amount - exact
+    if rounding:
+        rows.append(('Rounding', f"{'+' if rounding > 0 else '-'}₹{abs(rounding):.2f}"))
     return rows
 
 

@@ -825,7 +825,7 @@ class PharmacyTests(ConsultationBase):
             self.as_user(self.chemist, *self.file, action='cash', total='68')
         payment = Payment.objects.get(purpose='pharmacy')
         self.assertEqual((self.status(), payment.amount, payment.received_by), ('paid', 68, self.chemist))
-        self.bill((1, '1'), (0, ''))
+        self.assertContains(self.bill((1, '1'), (0, '')), 'can no longer be changed')
         self.assertEqual(self.rx.total, 68)
         receipt = reverse('receipt', args=[payment.pk])
         self.assertContains(self.client.get(receipt), 'Rounding')

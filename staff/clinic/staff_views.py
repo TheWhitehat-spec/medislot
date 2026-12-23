@@ -348,15 +348,14 @@ def pharmacy_queue(request):
 def pharmacy_file(request, pk):
     order = get_object_or_404(
         PharmacyOrder.objects.exclude(status=PS.NEW).select_related('appointment__patient', 'payment'), appointment=pk)
-    editable = order.status in (PS.OPEN, PS.BILLED)
     action = request.POST.get('action', '')
     formset = None
-    if editable:
+    if order.status in (PS.OPEN, PS.BILLED):
         formset = BillFormSet(request.POST if action == 'bill' else None, queryset=order.medicines, prefix='bill')
         for form in formset:
             if form.instance.unit_price is None:
                 form.initial['unit_price'] = pharmacy.last_price(form.instance.medicine, form.instance.dosage)
-    if request.method == 'POST' and (action != 'bill' or (formset is not None and formset.is_valid())):
+    if request.method == 'POST' and (action != 'bill' or formset is None or formset.is_valid()):
         try:
             if _pharmacy_action(request, order, action, formset):
                 return redirect('pharmacy_queue')
@@ -378,8 +377,8 @@ def _pharmacy_action(request, order, action, formset):
     if action == 'bill':
         if formset is None:
             raise BookingError('This bill can no longer be changed.')
-        pharmacy.make_bill(order, formset)
-        messages.success(request, f'Tell {name} the total is ₹{order.total}, then take the payment.')
+        total = pharmacy.make_bill(order, formset)
+        messages.success(request, f'Tell {name} the total is ₹{total}, then take the payment.')
     elif action == 'cash':
         pharmacy.take_cash(order, request.POST.get('total', ''), request.user)
         messages.success(request, 'Cash recorded. Hand over the medicines and the receipt.')

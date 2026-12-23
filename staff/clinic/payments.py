@@ -113,7 +113,8 @@ def start_bill_payment(appointment, purpose, method, received_by=None):
     payment = Payment.objects.create(
         appointment=appointment, purpose=purpose, method=method, amount=amount,
         order_id=_create_order(amount, f'{purpose}-{appointment.pk}'), received_by=received_by)
-    billing.attach(payment)
+    if purpose == Payment.Purpose.LAB:
+        lab_billing.attach(payment)
     return payment
 
 
