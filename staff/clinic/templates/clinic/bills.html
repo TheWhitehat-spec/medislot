@@ -6,10 +6,9 @@
 <section class="attention"><h2>To pay</h2>
   {% for v in due %}
   <div class="bill">
-    <div><strong>{{ v.doctor.name }}, {{ v.doctor.specialty }}</strong><br>{{ v.date|date:"l j F" }}{% if v.start_time %}, {{ v.start_time|date:"g:i A" }}{% endif %}
-      {% if v.hold_expires_at %}<br><small>Slot held until {{ v.hold_expires_at|date:"g:i A" }}</small>{% endif %}</div>
+    <div><strong>{{ v.doctor.name }}, {{ v.doctor.specialty }}</strong><br>{{ v.date|date:"l j F" }}</div>
     <strong class="amount">₹{{ FEE }}</strong>
-    {% if v.kind == 'online' %}<a class="button primary" href="{% url 'start_payment' v.pk %}">Pay now</a>{% else %}<span>Pay at reception</span>{% endif %}
+    <span>Pay at reception</span>
   </div>
   {% endfor %}
   {% for bill in lab_due %}

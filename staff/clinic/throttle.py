@@ -1,4 +1,4 @@
-"""Small failure counter that slows password and patient-ID guessing."""
+"""Small failure counter that slows password guessing."""
 from django.core.cache import cache
 
 LIMIT, WINDOW = 5, 15 * 60

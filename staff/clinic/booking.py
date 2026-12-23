@@ -1,7 +1,6 @@
 """Slot calendar and the appointment lifecycle."""
 from datetime import datetime, time, timedelta
 
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -44,25 +43,6 @@ def slot_has_started(date, start):
     return timezone.make_aware(datetime.combine(date, start)) <= timezone.now()
 
 
-def availability(doctor, date):
-    """[(start time, 'free' | 'taken' | 'past')] for one doctor and day."""
-    taken = set(
-        Appointment.objects.filter(doctor=doctor, date=date, status__in=Appointment.OCCUPYING)
-        .exclude(status=S.PENDING, hold_expires_at__lte=timezone.now())
-        .values_list('start_time', flat=True)
-    )
-    return [
-        (t, 'past' if slot_has_started(date, t) else 'taken' if t in taken else 'free')
-        for t in slot_times()
-    ]
-
-
-def next_free(doctor):
-    """(date, start time) of the first slot a patient could book now, or None."""
-    return next(((day, start) for day in bookable_dates() for start, state in availability(doctor, day)
-                 if state == 'free'), None)
-
-
 def check_slot(date, start):
     if date not in bookable_dates():
         raise BookingError('That day is not open for booking.')
@@ -70,28 +50,6 @@ def check_slot(date, start):
         raise BookingError('That is not a consultation slot.')
     if slot_has_started(date, start):
         raise BookingError('That slot has already started. Choose a later one.')
-
-
-def release_expired_holds():
-    Appointment.objects.filter(
-        kind=Appointment.Kind.ONLINE, status=S.PENDING, hold_expires_at__lte=timezone.now()
-    ).update(status=S.EXPIRED)
-
-
-def hold_slot(patient, doctor, date, start, reason):
-    """Reserve a slot while the patient pays. A new hold replaces their previous one."""
-    check_slot(date, start)
-    release_expired_holds()
-    try:
-        with transaction.atomic():
-            patient.appointments.filter(kind=Appointment.Kind.ONLINE, status=S.PENDING).update(status=S.EXPIRED)
-            return Appointment.objects.create(
-                patient=patient, doctor=doctor, date=date, start_time=start, reason=reason,
-                kind=Appointment.Kind.ONLINE,
-                hold_expires_at=timezone.now() + timedelta(minutes=settings.SLOT_HOLD_MINUTES),
-            )
-    except IntegrityError:
-        raise BookingError('Someone just took that slot. Please choose another.')
 
 
 def create_walk_in(patient, doctor, reason):
@@ -103,7 +61,7 @@ def create_walk_in(patient, doctor, reason):
 
 @transaction.atomic
 def mark_paid(payment, gateway_payment_id='', received_by=None):
-    """Record a verified payment and move its appointment on.
+    """Record a verified payment and move its appointment on. Bookings are paid in Medimo and never come here.
 
     Safe to call twice: the browser callback and the webhook may both arrive.
     """
@@ -121,26 +79,8 @@ def mark_paid(payment, gateway_payment_id='', received_by=None):
         if changed:
             settle(payment)
         return appointment
-    if not changed or appointment.status not in (S.PENDING, S.EXPIRED, S.CANCELLED):
-        return appointment
-
-    if appointment.kind == Appointment.Kind.WALK_IN:
+    if changed and appointment.status in (S.PENDING, S.CANCELLED):
         waiting_room.join(appointment, appointment.status, S.CONFIRMED)  # reception sends them to the nurse
-        return appointment
-
-    # Money can arrive after the hold lapsed. Keep the slot if it is still free;
-    # otherwise keep the payment and let reception pick a new time.
-    lapsed = appointment.status == S.EXPIRED
-    if not (lapsed and slot_has_started(appointment.date, appointment.start_time)):
-        try:
-            with transaction.atomic():
-                appointment.status = S.CONFIRMED
-                appointment.save(update_fields=['status'])
-            return appointment
-        except IntegrityError:
-            pass
-    appointment.status = S.NEEDS_SLOT
-    appointment.save(update_fields=['status'])
     return appointment
 
 
@@ -148,7 +88,6 @@ def reschedule(appointment, date, start):
     if appointment.status != S.NEEDS_SLOT:
         raise BookingError('Only paid bookings that lost their slot can be moved.')
     check_slot(date, start)
-    release_expired_holds()
     try:
         with transaction.atomic():
             appointment.date, appointment.start_time, appointment.status = date, start, S.CONFIRMED

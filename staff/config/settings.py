@@ -135,22 +135,22 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'clinic.User'
-LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'start'
-LOGOUT_REDIRECT_URL = 'login'
+LOGOUT_REDIRECT_URL = 'staff_login'
 
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 
-# Medimo, the patient side. Leave both blank to run this app on its own.
+# Medimo, the patient side. Leave both blank to run the staff side without it.
 MEDIMO_URL = os.environ.get('MEDIMO_URL', '').rstrip('/')
 MEDIMO_SECRET = os.environ.get('MEDIMO_SECRET', '')
 if bool(MEDIMO_URL) != bool(MEDIMO_SECRET) or 0 < len(MEDIMO_SECRET) < 32:
     raise ImproperlyConfigured('Set both MEDIMO_URL and MEDIMO_SECRET (32 characters or more), or neither')
+# Pages that both staff and patients open send a signed-out visitor to Medimo's login, which has a Staff link.
+LOGIN_URL = f'{MEDIMO_URL}/login' if MEDIMO_URL else 'staff_login'
 
 
 CLINIC_NAME = os.environ.get('CLINIC_NAME', 'MediSlot')
 CONSULTATION_FEE = 500  # rupees
-SLOT_HOLD_MINUTES = 10
 
 # Leave these blank in development to use the simulated gateway (DEBUG only).
 RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '')

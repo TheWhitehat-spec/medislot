@@ -4,24 +4,22 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView, redirect_to_login
+from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from . import booking, lab_billing, payments
 from .access import at_counter, staff_only
-from .forms import BookingForm, LoginForm, RegisterForm, SlotForm, StaffLoginForm, VisitForm, WalkInForm
+from .forms import SlotForm, StaffLoginForm, VisitForm, WalkInForm
 from .medimo import PATIENT_MARK
 from .models import Appointment, Doctor, LabTest, Patient, Payment, User
 from .receipts import receipt_content
@@ -33,23 +31,13 @@ Purpose = Payment.Purpose
 DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 
-def bookings_moved_to_medimo(page):
-    """With Medimo connected it is the only place to register and book, so no time is given out twice."""
-    def decorate(view):
-        @wraps(view)
-        def wrapped(request, *args, **kwargs):
-            return redirect(settings.MEDIMO_URL + page) if settings.MEDIMO_URL else view(request, *args, **kwargs)
-        return wrapped
-    return decorate
-
-
 def patient_required(view):
     @wraps(view)
     @never_cache
     def wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
             # Medimo knows whether they are signed in, and sends them straight back if so.
-            return redirect(f'{settings.MEDIMO_URL}/patient/records') if settings.MEDIMO_URL else redirect_to_login(request.get_full_path())
+            return redirect(f'{settings.MEDIMO_URL}/patient/records' if settings.MEDIMO_URL else 'staff_login')
         patient = Patient.objects.filter(user=request.user).first()
         if not patient:
             raise PermissionDenied
@@ -62,9 +50,9 @@ reception_required = staff_only(User.Role.RECEPTION)
 
 # Accounts
 
-class Login(LoginView):
+class StaffLogin(LoginView):
     template_name = 'clinic/login.html'
-    authentication_form = LoginForm
+    authentication_form = StaffLoginForm
 
     def dispatch(self, request, *args, **kwargs):
         # Always home, never ?next=: a page this role may not open would send them back here forever.
@@ -72,41 +60,16 @@ class Login(LoginView):
             return redirect('start')
         return super().dispatch(request, *args, **kwargs)
 
-
-class StaffLogin(Login):
-    authentication_form = StaffLoginForm
-    extra_context = {'staff': True}
-
     def form_valid(self, form):
         response = super().form_valid(form)
         response.delete_cookie(PATIENT_MARK)  # signing out of Medimo must not sign this person out
         return response
 
 
-@bookings_moved_to_medimo('/')
-def register(request):
-    if request.user.is_authenticated:
-        return redirect('home')
-    form = RegisterForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        patient = form.save()
-        login(request, patient.user)
-        return redirect('welcome')
-    return render(request, 'clinic/register.html', {'form': form})
-
-
 HOME = {
     User.Role.PATIENT: 'my_visits', User.Role.RECEPTION: 'reception', User.Role.NURSE: 'nurse_room',
     User.Role.DOCTOR: 'doctor_room', User.Role.LAB: 'lab_queue', User.Role.PHARMACY: 'pharmacy_queue',
     User.Role.ADMIN: 'overview',
-}
-
-
-# Shown on the home page under the doctor's specialty. A specialty not listed here simply has no line.
-SEES = {
-    'General Physician': 'Fever, cough, infections, or when you are not sure who to see',
-    'Cardiologist': 'Blood pressure, palpitations and heart check-ups',
-    'Pulmonologist': 'Asthma, breathlessness and a cough that will not go away',
 }
 
 
@@ -119,27 +82,15 @@ def start(request):
 
 @never_cache
 def home(request):
-    if request.user.is_authenticated:
-        return redirect(HOME[request.user.role])
-    if settings.MEDIMO_URL:
+    if settings.MEDIMO_URL and not request.user.is_authenticated:
         return redirect(settings.MEDIMO_URL)
-    doctors = list(Doctor.objects.filter(active=True))
-    for doctor in doctors:
-        doctor.next_free, doctor.sees = booking.next_free(doctor), SEES.get(doctor.specialty, '')
-    return render(request, 'clinic/home.html', {
-        'doctors': doctors, 'open_days': booking.bookable_dates(), 'today': timezone.localdate()})
+    return redirect('start')
 
 
 # Patient
 
 @patient_required
-def welcome(request, patient):
-    return render(request, 'clinic/welcome.html', {'patient': patient})
-
-
-@patient_required
 def my_visits(request, patient):
-    booking.release_expired_holds()
     visits = patient.appointments.exclude(status__in=[S.EXPIRED, S.CANCELLED]).select_related(
         'doctor', 'pharmacy_order').prefetch_related('lab_tests')
     return render(request, 'clinic/my_visits.html', {
@@ -173,52 +124,12 @@ def next_steps(visit):
 @patient_required
 @require_GET
 def bills(request, patient):
-    booking.release_expired_holds()
     return render(request, 'clinic/bills.html', {
         'lab_due': lab_billing.bills_due(appointment__patient=patient),
         'due': patient.appointments.filter(status=S.PENDING).select_related('doctor'),
         'paid': Payment.objects.filter(appointment__patient=patient, status=Payment.Status.PAID).select_related(
             'appointment__doctor').prefetch_related('lab_tests').order_by('-paid_at', '-pk'),
     })
-
-
-@bookings_moved_to_medimo('/patient/book')
-@patient_required
-def book(request, patient):
-    form = BookingForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        d = form.cleaned_data
-        try:
-            appointment = booking.hold_slot(patient, d['doctor'], d['date'], d['start'], d['reason'])
-            return redirect('start_payment', appointment.pk)
-        except booking.BookingError as exc:
-            form.add_error('start', str(exc))
-    return render(request, 'clinic/book.html', {
-        'form': form, 'doctors': Doctor.objects.filter(active=True), 'days': booking.bookable_dates(),
-        'hold_minutes': settings.SLOT_HOLD_MINUTES,
-    })
-
-
-@login_required
-@never_cache
-@require_GET
-def slots(request):
-    date = _date_or_none(request.GET.get('date'))
-    doctor_id = request.GET.get('doctor', '')
-    if date not in booking.bookable_dates() or not (doctor_id.isascii() and doctor_id.isdigit()):
-        return JsonResponse({'slots': []})
-    doctor = get_object_or_404(Doctor, pk=doctor_id, active=True)
-    return JsonResponse({'slots': [
-        {'value': f'{t:%H:%M}', 'label': f'{t:%I:%M %p}'.lstrip('0'), 'state': state}
-        for t, state in booking.availability(doctor, date)
-    ]})
-
-
-def _date_or_none(text):
-    try:
-        return parse_date(text or '')
-    except ValueError:
-        return None
 
 
 @patient_required
@@ -255,12 +166,10 @@ def receipt(request, pk):
 # Payments, shared by patients and the three counters
 
 def _may_pay(user, appointment, purpose):
-    walk_in = appointment.kind == Appointment.Kind.WALK_IN
     if at_counter(user, purpose):
-        return purpose != Purpose.CONSULTATION or walk_in
-    if purpose == Purpose.PHARMACY or (purpose == Purpose.CONSULTATION and walk_in):
-        return False  # only paid at the counter
-    return appointment.patient.user_id == user.pk
+        return purpose != Purpose.CONSULTATION or appointment.kind == Appointment.Kind.WALK_IN
+    # Patients pay for bookings in Medimo, and for walk-ins and medicines at the counter.
+    return purpose == Purpose.LAB and appointment.patient.user_id == user.pk
 
 
 def _counter_url(appointment, purpose):
@@ -270,19 +179,7 @@ def _counter_url(appointment, purpose):
 
 
 def _after_payment(request, appointment, purpose):
-    if at_counter(request.user, purpose):
-        return redirect(_counter_url(appointment, purpose))
-    return redirect('my_visits' if purpose == Purpose.CONSULTATION else 'bills')
-
-
-def _announce_paid(request, appointment):
-    if appointment.status == S.NEEDS_SLOT:
-        messages.warning(request, 'Payment received, but the slot was taken before it arrived. '
-                                  'Reception will give you a new time at no extra cost.')
-    elif appointment.kind == Appointment.Kind.WALK_IN and at_counter(request.user, Purpose.CONSULTATION):
-        messages.success(request, f'Payment verified. Serial number {appointment.token}. Click Send to nurse when they can go in.')
-    elif appointment.status == S.CONFIRMED:
-        messages.success(request, 'Payment verified. Your appointment is confirmed.')
+    return redirect(_counter_url(appointment, purpose) if at_counter(request.user, purpose) else 'bills')
 
 
 def _payment_or_404(request, pk):
@@ -297,7 +194,6 @@ def _payment_or_404(request, pk):
 @never_cache
 def start_payment(request, pk, purpose=Purpose.CONSULTATION):
     """Open a Razorpay order. Counters choose UPI or card with ?method=."""
-    booking.release_expired_holds()
     appointment = get_object_or_404(Appointment.objects.select_related('patient'), pk=pk)
     if purpose not in Purpose.values or not _may_pay(request.user, appointment, purpose):
         raise Http404
@@ -331,7 +227,6 @@ CHECKOUT_METHODS = ['upi', 'card', 'netbanking', 'wallet', 'emi', 'paylater']
 @login_required
 @never_cache
 def pay(request, pk):
-    booking.release_expired_holds()
     payment = _payment_or_404(request, pk)
     if 'returned' in request.GET:
         return _check_with_razorpay(request, payment)
@@ -344,21 +239,12 @@ def pay(request, pk):
             return _after_payment(request, appointment, purpose)
         if not bill.is_current(payment):
             return redirect(f"{reverse('start_bill_payment', args=[appointment.pk, purpose])}?method={payment.method}")
-    elif appointment.status == S.EXPIRED and payment.status == Payment.Status.CREATED:
-        try:
-            if payments.reconcile(payment):
-                return redirect('pay', payment.pk)
-        except payments.GatewayError:
-            pass
-        messages.error(request, 'The slot was released because it was not paid for in time. Please book again.')
-        return _after_payment(request, appointment, purpose)
-    if not bill and appointment.status != S.PENDING:
-        _announce_paid(request, appointment)
+    elif appointment.status != S.PENDING:
+        if appointment.token:
+            messages.success(request, f'Payment verified. Serial number {appointment.token}. Click Send to nurse when they can go in.')
         return _after_payment(request, appointment, purpose)
     if 'failed' in request.GET:
         messages.error(request, 'The payment did not go through, so nothing is confirmed yet. You can try again below.')
-    expires = None if bill else appointment.hold_expires_at
-    seconds_left = max(0, int((expires - timezone.now()).total_seconds())) if expires else None
     checkout = {
         'key': settings.RAZORPAY_KEY_ID, 'order_id': payment.order_id, 'amount': payment.amount * 100,
         'currency': 'INR', 'name': settings.CLINIC_NAME,
@@ -368,14 +254,12 @@ def pay(request, pk):
         'redirect': True,
         'prefill': {'name': appointment.patient.name, 'contact': f'+91{appointment.patient.phone}'},
     }
-    if seconds_left is not None:
-        checkout['timeout'] = max(seconds_left, 1)
     if at_desk:
         checkout['method'] = {name: name == payment.method for name in CHECKOUT_METHODS}
     return render(request, 'clinic/pay.html', {
         'lines': bill.lines(payment) if bill else None,
         'payment': payment, 'appointment': appointment, 'checkout': checkout,
-        'seconds_left': seconds_left, 'simulated': payments.is_simulated(), 'at_desk': at_desk,
+        'simulated': payments.is_simulated(), 'at_desk': at_desk,
         'back': _counter_url(appointment, purpose) if at_desk else reverse('bills'),
     })
 
@@ -455,7 +339,6 @@ def razorpay_webhook(request):
 
 @reception_required
 def reception(request):
-    booking.release_expired_holds()
     query = request.GET.get('q', '').strip()
     results = None
     if query:
@@ -497,7 +380,6 @@ def walk_in(request):
 
 @reception_required
 def patient_detail(request, uid):
-    booking.release_expired_holds()
     patient = get_object_or_404(Patient, uid=uid)
     form = VisitForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():

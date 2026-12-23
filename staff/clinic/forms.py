@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import throttle
-from .models import Appointment, Doctor, LabTest, LabTestType, MedicalRecord, Patient, Prescription, User, Vitals, normalise_phone
+from .models import Appointment, Doctor, LabTest, LabTestType, MedicalRecord, Prescription, User, Vitals, normalise_phone
 
 TOO_MANY = 'Too many attempts. Please wait 15 minutes and try again.'
 
@@ -33,104 +33,7 @@ class PatientDetailsForm(forms.Form):
         return normalise_phone(self.cleaned_data['phone'])
 
 
-class RegisterForm(PatientDetailsForm):
-    password = forms.CharField(widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
-                               help_text='At least 8 characters, not only numbers.')
-    password2 = forms.CharField(label='Retype password', widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}))
-    uid = forms.RegexField(r'^[0-9]{5}$', label='Patient ID, if you already have a clinic card', required=False,
-                           widget=forms.TextInput(attrs={'inputmode': 'numeric', 'maxlength': 5}),
-                           error_messages={'invalid': 'A patient ID has 5 digits.'})
-
-    def clean_phone(self):
-        phone = super().clean_phone()
-        if User.objects.filter(phone=phone).exists():
-            raise ValidationError('An account with this number already exists. Log in instead.')
-        return phone
-
-    def clean(self):
-        data = super().clean()
-        if data.get('password'):
-            try:
-                validate_password(data['password'], User(phone=data.get('phone', '')))
-            except ValidationError as exc:
-                self.add_error('password', exc)
-            if data['password'] != data.get('password2'):
-                self.add_error('password2', 'The passwords do not match.')
-        self.existing = None
-        if data.get('phone') and data.get('dob'):
-            self._match_walk_in_record(data)
-        return data
-
-    def _match_walk_in_record(self, data):
-        """Link an earlier walk-in record so one person never gets two IDs."""
-        matches = Patient.objects.filter(phone=data['phone'], dob=data['dob'], user=None)
-        uid = data.get('uid')
-        if not uid:
-            if matches.exists() and 'uid' not in self.errors:
-                self.add_error('uid', 'You have visited us before. Enter the ID on your clinic card, or ask reception for it.')
-            return
-        if throttle.is_blocked('claim', data['phone']):
-            self.add_error('uid', TOO_MANY)
-            return
-        self.existing = matches.filter(uid=uid).first()
-        if not self.existing:
-            throttle.record_failure('claim', data['phone'])
-            self.add_error('uid', 'This ID does not match the mobile number and date of birth.')
-
-    @transaction.atomic
-    def save(self):
-        d = self.cleaned_data
-        user = User.objects.create_user(d['phone'], d['password'])
-        patient = self.existing or Patient(name=d['name'], dob=d['dob'], phone=d['phone'])
-        patient.user = user
-        patient.save()
-        return patient
-
-
-class WrongDoor(ValidationError):
-    """Right password, wrong login page."""
-
-
-class LoginForm(AuthenticationForm):
-    """Patient login, by mobile number. Staff use StaffLoginForm."""
-    no_match = 'That mobile number and password do not match.'
-
-    username = forms.CharField(label='Mobile number', widget=forms.TextInput(
-        attrs={'type': 'tel', 'autocomplete': 'username', 'autofocus': True}))
-
-    def clean_username(self):
-        return normalise_phone(self.cleaned_data['username'])
-
-    def clean(self):
-        name = self.cleaned_data.get('username')
-        if not name:
-            return self.cleaned_data
-        if throttle.is_blocked('login', name):
-            raise ValidationError(TOO_MANY)
-        self.cleaned_data['username'] = self.phone_for(name)
-        try:
-            data = super().clean()
-        except WrongDoor:
-            raise
-        except ValidationError:
-            throttle.record_failure('login', name)
-            raise ValidationError(self.no_match)
-        throttle.clear('login', name)
-        return data
-
-    def phone_for(self, name):
-        return name
-
-    def confirm_login_allowed(self, user):
-        # Runs only after the password was correct, so it tells a guesser nothing.
-        super().confirm_login_allowed(user)
-        if user.role != User.Role.PATIENT:
-            raise WrongDoor('This is a staff account. Choose Staff above and use your employee ID.')
-
-
-class StaffLoginForm(LoginForm):
-    no_match = 'That employee ID and password do not match.'
-
+class StaffLoginForm(AuthenticationForm):
     username = forms.CharField(label='Employee ID', max_length=20, widget=forms.TextInput(
         attrs={'autocomplete': 'username', 'autofocus': True, 'autocapitalize': 'characters', 'placeholder': 'e.g. DOC001'}))
 
@@ -140,12 +43,22 @@ class StaffLoginForm(LoginForm):
             raise ValidationError('Enter your employee ID, not a mobile number.')
         return employee_id
 
-    def phone_for(self, employee_id):
+    def clean(self):
+        employee_id = self.cleaned_data.get('username')
+        if not employee_id:
+            return self.cleaned_data
+        if throttle.is_blocked('login', employee_id):
+            raise ValidationError(TOO_MANY)
         # An unknown ID still goes through the password check, so it takes as long as a wrong password.
-        return User.objects.filter(employee_id=employee_id).values_list('phone', flat=True).first() or ''
-
-    def confirm_login_allowed(self, user):
-        AuthenticationForm.confirm_login_allowed(self, user)
+        self.cleaned_data['username'] = User.objects.filter(
+            employee_id=employee_id).values_list('phone', flat=True).first() or ''
+        try:
+            data = super().clean()
+        except ValidationError:
+            throttle.record_failure('login', employee_id)
+            raise ValidationError('That employee ID and password do not match.')
+        throttle.clear('login', employee_id)
+        return data
 
 
 class VisitForm(forms.Form):
@@ -156,10 +69,6 @@ class VisitForm(forms.Form):
 class SlotForm(forms.Form):
     date = forms.DateField(error_messages={'required': 'Choose a day.'})
     start = forms.TimeField(error_messages={'required': 'Choose a time.'})
-
-
-class BookingForm(VisitForm, SlotForm):
-    pass
 
 
 class WalkInForm(PatientDetailsForm, VisitForm):

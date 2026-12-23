@@ -61,8 +61,17 @@ class ClinicTestCase(TestCase):
         user = User.objects.create_user(phone, PASSWORD)
         return Patient.objects.create(user=user, name=f'P{phone[-1]}', dob=date(1990, 12, 22), phone=phone)
 
-    def hold(self, patient=None, start=time(9)):
-        return booking.hold_slot(patient or self.asha, self.doctor, MONDAY, start, 'Chest pain')
+    def booked(self, patient=None, start=time(9), day=MONDAY, payment_id='pay_1'):
+        """An online booking as Medimo hands it over: paid and confirmed."""
+        visit = Appointment.objects.create(patient=patient or self.asha, doctor=self.doctor, kind='online',
+                                           status=S.CONFIRMED, date=day, start_time=start, reason='Chest pain')
+        Payment.objects.create(appointment=visit, method='online', status='paid', amount=500,
+                               order_id=f'order_b{visit.pk}', gateway_payment_id=payment_id, paid_at=timezone.now())
+        return visit
+
+    def unpaid(self):
+        """A walk-in who has not paid yet."""
+        return booking.create_walk_in(self.asha, self.doctor, 'Chest pain')
 
     def post(self, url_name, /, *args, **data):
         return self.client.post(reverse(url_name, args=args), data)
@@ -72,112 +81,54 @@ class BookingTests(ClinicTestCase):
     def test_age_before_birthday(self):
         self.assertEqual(self.asha.age, 35)
 
-    def test_two_patients_cannot_hold_one_slot(self):
-        self.hold()
-        with self.assertRaises(booking.BookingError):
-            self.hold(self.ravi)
-
-    def test_failed_hold_keeps_previous_hold(self):
-        self.hold(self.ravi, time(9))
-        mine = self.hold(self.asha, time(10))
-        with self.assertRaises(booking.BookingError):
-            self.hold(self.asha, time(9))
-        mine.refresh_from_db()
-        self.assertEqual(mine.status, S.PENDING)
-
-    def test_expired_hold_frees_slot(self):
-        self.hold()
-        self.now.return_value += timedelta(minutes=11)
-        self.assertEqual(dict(booking.availability(self.doctor, MONDAY))[time(9)], 'free')
-        self.hold(self.ravi)
-
-    def test_rejects_lunch_past_and_next_week(self):
-        for day, start in ((MONDAY, time(13)), (MONDAY + timedelta(days=7), time(9)), (MONDAY + timedelta(days=5), time(9))):
-            with self.assertRaises(booking.BookingError):
-                booking.hold_slot(self.asha, self.doctor, day, start, 'x')
+    def test_paid_booking_that_lost_its_slot_gets_a_real_free_one(self):
+        self.booked(self.ravi, time(10))
+        visit = self.booked()
+        with self.assertRaises(booking.BookingError):  # it still has its slot
+            booking.reschedule(visit, MONDAY, time(11))
+        Appointment.objects.filter(pk=visit.pk).update(status=S.NEEDS_SLOT)
         self.now.return_value += timedelta(hours=1)
-        with self.assertRaises(booking.BookingError):
-            self.hold()
-
-    def test_late_payment_keeps_free_slot_or_asks_for_new_one(self):
-        first = self.hold()
-        payment = payments.start_payment(first, 'online')
-        self.now.return_value += timedelta(minutes=11)
-        booking.release_expired_holds()
-        self.assertEqual(booking.mark_paid(payment, 'pay_1').status, S.CONFIRMED)
-
-        second = self.hold(self.asha, time(10))
-        payment = payments.start_payment(second, 'online')
-        self.now.return_value += timedelta(minutes=11)
-        self.hold(self.ravi, time(10))
-        moved = booking.mark_paid(payment, 'pay_2')
-        self.assertEqual(moved.status, S.NEEDS_SLOT)
-        booking.reschedule(moved, MONDAY, time(11))
-        moved.refresh_from_db()
-        self.assertEqual((moved.status, moved.start_time), (S.CONFIRMED, time(11)))
+        for day, start in ((MONDAY, time(10)), (MONDAY, time(13)), (MONDAY, time(9)), (MONDAY + timedelta(days=7), time(9)),
+                           (MONDAY + timedelta(days=5), time(9))):  # taken, lunch, started, next week, Saturday not open yet
+            visit.refresh_from_db()
+            with self.assertRaises(booking.BookingError):
+                booking.reschedule(visit, day, start)
+        visit.refresh_from_db()
+        booking.reschedule(visit, MONDAY, time(11))
+        visit.refresh_from_db()
+        self.assertEqual((visit.status, visit.start_time), (S.CONFIRMED, time(11)))
 
 
 class PatientFlowTests(ClinicTestCase):
-    def register(self, **extra):
-        return self.post('register', name='Meera', dob='2000-01-01', phone='+91 98765 00000',
-                         password=PASSWORD, password2=extra.pop('password2', PASSWORD), **extra)
+    def test_register_login_and_booking_pages_are_gone(self):
+        for path in ('/register/', '/login/', '/welcome/', '/book/', '/slots/'):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
 
-    def test_register_generates_id_and_logs_in(self):
-        self.assertRedirects(self.register(), reverse('welcome'))
-        self.assertRegex(Patient.objects.get(phone='9876500000').uid, r'^[1-9]\d{4}$')
-
-    def test_register_rejects_mismatched_passwords(self):
-        self.assertContains(self.register(password2='different-9'), 'do not match')
-
-    def test_walk_in_can_claim_record_only_with_id(self):
-        old = Patient.objects.create(name='Meera', dob=date(2000, 1, 1), phone='9876500000')
-        self.assertContains(self.register(), 'visited us before')
-        self.assertContains(self.register(uid='00000'), 'does not match')
-        self.register(uid=old.uid)
-        old.refresh_from_db()
-        self.assertIsNotNone(old.user)
-        self.assertEqual(Patient.objects.filter(phone='9876500000').count(), 1)
-
-    def test_login_with_phone_and_lockout(self):
-        self.assertRedirects(self.post('login', username='+919876543210', password=PASSWORD), reverse('start'), target_status_code=302)
-        self.client.logout()
-        for _ in range(5):
-            self.post('login', username='9876543210', password='wrong')
-        self.assertContains(self.post('login', username='9876543210', password=PASSWORD), 'Too many attempts')
-
-    def test_book_pay_confirm(self):
+    def test_patients_book_in_medimo(self):
         self.client.force_login(self.asha.user)
-        page = self.client.get(reverse('book'))
-        self.assertContains(page, 'non-refundable')
-        self.post('book', doctor=self.doctor.pk, date='2026-12-21', start='09:00', reason='Chest pain')
-        appointment = Appointment.objects.get()
-        self.client.get(reverse('start_payment', args=[appointment.pk]))
-        payment = Payment.objects.get()
-        self.assertContains(self.client.get(reverse('pay', args=[payment.pk])), 'data-seconds="600"')
-        self.post('simulate_payment', payment.pk, outcome='fail')
-        appointment.refresh_from_db()
-        self.assertEqual(appointment.status, S.PENDING)
-        self.post('simulate_payment', payment.pk, outcome='success')
-        appointment.refresh_from_db()
-        self.assertEqual(appointment.status, S.CONFIRMED)
-        self.assertContains(self.client.get(reverse('my_visits')), 'Confirmed')
+        with override_settings(MEDIMO_URL='http://localhost:3000', MEDIMO_SECRET='s' * 40):
+            self.assertContains(self.client.get(reverse('my_visits')), 'href="http://localhost:3000/patient/book"', count=2)
 
     def test_patients_cannot_reach_others_or_reception(self):
-        payment = payments.start_payment(self.hold(), 'online')
-        self.client.force_login(self.ravi.user)
-        self.assertEqual(self.client.get(reverse('pay', args=[payment.pk])).status_code, 404)
-        self.assertEqual(self.post('simulate_payment', payment.pk).status_code, 404)
-        for name in ('patient', 'patient_record', 'patient_card'):
-            self.assertEqual(self.client.get(reverse(name, args=[self.asha.uid])).status_code, 403)
+        visit = self.unpaid()
+        payment = payments.start_payment(visit, 'upi')
+        for person in (self.asha, self.ravi):  # a walk-in is paid at the counter, even by its own patient
+            self.client.force_login(person.user)
+            self.assertEqual(self.client.get(reverse('start_payment', args=[visit.pk])).status_code, 404)
+            self.assertEqual(self.client.get(reverse('pay', args=[payment.pk])).status_code, 404)
+            self.assertEqual(self.post('simulate_payment', payment.pk).status_code, 404)
+            for name in ('patient', 'patient_record', 'patient_card'):
+                self.assertEqual(self.client.get(reverse(name, args=[self.asha.uid])).status_code, 403)
 
 
 class ReceiptTests(ClinicTestCase):
     def test_owner_and_reception_only_and_only_when_paid(self):
-        payment = payments.start_payment(self.hold(), 'online')
+        payment = self.booked(payment_id='pay_77').payments.get()
         url = reverse('receipt', args=[payment.pk])
         self.client.force_login(self.asha.user)
+        Payment.objects.update(status='created')
         self.assertEqual(self.client.get(url).status_code, 404)
-        booking.mark_paid(payment, 'pay_77')
+        Payment.objects.update(status='paid')
         self.assertContains(self.client.get(reverse('bills')), url)
         self.assertNotContains(self.client.get(reverse('my_visits')), url)
         page = self.client.get(url)
@@ -217,12 +168,11 @@ class StaffLoginTests(StaffTestCase):
             self.assertEqual((page.status_code, page.redirect_chain[-1][0]), (200, reverse(target)))
             self.client.logout()
 
-    def test_patients_and_staff_use_their_own_login(self):
-        self.assertContains(self.post('login', username=self.nurse.phone, password=PASSWORD), 'This is a staff account')
+    def test_staff_log_in_with_their_employee_id_only(self):
         self.assertContains(self.post('staff_login', username=self.nurse.phone, password=PASSWORD), 'not a mobile number')
         for name, password in (('NUR001', 'wrong'), ('NUR999', PASSWORD)):  # same answer: IDs cannot be probed
             self.assertContains(self.post('staff_login', username=name, password=password), 'employee ID and password do not match')
-        self.assertContains(self.post('login', username=self.nurse.phone, password='wrong'), 'do not match')
+        self.post('staff_login', username='', password=PASSWORD)
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_employee_ids(self):
@@ -272,8 +222,7 @@ class SendToNurseTests(StaffTestCase):
         self.client.force_login(self.nurse)
         self.assertNotContains(self.client.get(reverse('nurse_room')), self.ravi.uid)
         self.client.force_login(self.doc_user)
-        self.hold()
-        booking.mark_paid(payments.start_payment(Appointment.objects.get(kind='online'), 'online'), 'pay_1')
+        self.booked()
         page = self.client.get(reverse('doctor_room'))  # one patient with a booked time, one without
         self.assertContains(page, 'Walk-ins at reception')
         self.assertContains(page, 'Booked, not arrived')
@@ -288,9 +237,8 @@ class SendToNurseTests(StaffTestCase):
 
     def test_move_back_until_nurse_starts(self):
         self.client.force_login(self.desk)
-        walk_in, booked = booking.create_walk_in(self.ravi, self.doctor, 'Cough'), self.hold()
+        walk_in, booked = booking.create_walk_in(self.ravi, self.doctor, 'Cough'), self.booked()
         self.post('visit_action', walk_in.pk, 'cash')
-        booking.mark_paid(payments.start_payment(booked, 'online'), 'pay_1')
         for visit, kept in ((walk_in, 'W1'), (booked, '')):
             self.post('visit_action', visit.pk, 'send-to-nurse')
             self.assertContains(self.client.get(reverse('reception')), '>Move back<', count=1)
@@ -309,24 +257,13 @@ class SendToNurseTests(StaffTestCase):
 
 
 class HomePageTests(StaffTestCase):
-    def test_visitors_see_the_real_next_free_slot(self):
-        page = self.client.get(reverse('home'))
-        self.assertEqual({d.pk: d.next_free for d in page.context['doctors']}[self.doctor.pk], (MONDAY, time(9)))
-        self.hold()
-        page = self.client.get(reverse('home'))
-        self.assertEqual({d.pk: d.next_free for d in page.context['doctors']}[self.doctor.pk], (MONDAY, time(9, 30)))
-        self.assertContains(page, '9:30 AM')
-        self.assertNotContains(page, self.asha.name)
-        self.assertRedirects(self.client.get(reverse('book')), reverse('login') + '?next=/book/')
-
-    def test_closed_on_sunday(self):
-        with mock.patch('clinic.booking.bookable_dates', return_value=[]):
-            self.assertContains(self.client.get(reverse('home')), 'booking opens again on Monday')
+    def test_visitors_go_to_the_staff_login_when_medimo_is_not_set(self):
+        self.assertContains(self.client.get(reverse('home'), follow=True), 'Staff login')
 
     def test_logged_in_people_go_to_their_own_screen(self):
         for person, screen in ((self.asha.user, 'my_visits'), (self.desk, 'reception'), (self.nurse, 'nurse_room')):
             self.client.force_login(person)
-            self.assertRedirects(self.client.get(reverse('home')), reverse(screen))
+            self.assertEqual(self.client.get(reverse('home'), follow=True).redirect_chain[-1][0], reverse(screen))
 
 
 class DoctorLightTests(StaffTestCase):
@@ -949,7 +886,7 @@ class AdminOfficeTests(ConsultationBase):
         self.as_user(self.tech, 'lab_file', self.visit.pk, action='cash', total='300')
         ecg = self.visit.lab_tests.get()
         self.as_user(self.tech, 'lab_file', self.visit.pk, action='send', **{f'result-{ecg.pk}': 'Fine'})
-        booking.mark_paid(payments.start_payment(self.hold(self.ravi), 'online'), 'pay_1')
+        self.booked(self.ravi)
         self.client.force_login(self.doc_user)
         self.save(action='close')
         self.client.force_login(self.admin)
@@ -1116,8 +1053,7 @@ class RecordAccessTests(ConsultationBase):
 
 class MedicalPrivacyTests(ClinicTestCase):
     def test_medical_details_only_in_downloaded_record(self):
-        visit = self.hold()
-        booking.mark_paid(payments.start_payment(visit, 'online'), 'pay_1')
+        visit = self.booked()
         booking.send_to_nurse(visit)
         record = MedicalRecord.objects.create(appointment=visit, diagnosis='Angina', treatment='Bed rest')
         record.prescriptions.create(medicine='Aspirin', dosage='75 mg', frequency='Daily', duration='30 days')
@@ -1132,13 +1068,13 @@ class MedicalPrivacyTests(ClinicTestCase):
 
 class BillsTests(ClinicTestCase):
     def test_due_then_paid_and_private(self):
-        visit = self.hold()
+        visit = self.unpaid()
         self.client.force_login(self.asha.user)
-        self.assertContains(self.client.get(reverse('bills')), 'Pay now')
-        booking.mark_paid(payments.start_payment(visit, 'online'), 'pay_88')
+        self.assertContains(self.client.get(reverse('bills')), 'Pay at reception')
+        booking.mark_paid(payments.start_payment(visit, 'upi'), 'pay_88')
         page = self.client.get(reverse('bills'))
         self.assertContains(page, 'pay_88')
-        self.assertNotContains(page, 'Pay now')
+        self.assertNotContains(page, 'Pay at reception')
         self.client.force_login(self.ravi.user)
         self.assertNotContains(self.client.get(reverse('bills')), 'pay_88')
         self.client.force_login(self.desk)
@@ -1150,9 +1086,9 @@ class RazorpayTests(ClinicTestCase):
     def test_order_amount_and_signature_with_real_keys(self):
         with mock.patch('clinic.payments.requests.post') as post:
             post.return_value.json.return_value = {'id': 'order_1'}
-            payment = payments.start_payment(self.hold(), 'online')
+            payment = payments.start_payment(self.unpaid(), 'upi')
         self.assertEqual(post.call_args.kwargs['json']['amount'], 50000)
-        self.client.force_login(self.asha.user)
+        self.client.force_login(self.desk)
         self.assertEqual(self.post('simulate_payment', payment.pk).status_code, 404)
         self.post('payment_callback', payment.pk, razorpay_payment_id='pay_1', razorpay_signature='forged')
         payment.refresh_from_db()
@@ -1164,19 +1100,19 @@ class RazorpayTests(ClinicTestCase):
 
     @override_settings(RAZORPAY_KEY_ID='rzp_test_x', RAZORPAY_KEY_SECRET='secret')
     def test_callback_needs_no_session_and_result_is_shown(self):
-        payment = Payment.objects.create(appointment=self.hold(), method='online', amount=500, order_id='order_1')
+        payment = Payment.objects.create(appointment=self.unpaid(), method='upi', amount=500, order_id='order_1')
         outsider = Client(enforce_csrf_checks=True)
         url = reverse('payment_callback', args=[payment.pk])
         self.assertIn('failed=1', outsider.post(url, {'error[code]': 'BAD_REQUEST_ERROR'}).url)
         self.assertIn('failed=1', outsider.post(url, {'razorpay_payment_id': 'p', 'razorpay_order_id': 'order_2',
                                                       'razorpay_signature': payments.sign('order_2', 'p')}).url)
         outsider.post(url, {'razorpay_payment_id': 'p', 'razorpay_signature': payments.sign('order_1', 'p')})
-        self.client.force_login(self.asha.user)
-        self.assertContains(self.client.get(reverse('pay', args=[payment.pk]), follow=True), 'appointment is confirmed')
+        self.client.force_login(self.desk)
+        self.assertContains(self.client.get(reverse('pay', args=[payment.pk]), follow=True), 'Serial number W1')
 
     @override_settings(RAZORPAY_KEY_ID='rzp_test_x', RAZORPAY_KEY_SECRET='secret')
     def test_returning_without_razorpays_reply_still_finds_the_payment(self):
-        payment = Payment.objects.create(appointment=self.hold(), method='online', amount=500, order_id='order_1')
+        payment = Payment.objects.create(appointment=self.unpaid(), method='upi', amount=500, order_id='order_1')
         url, item = reverse('payment_callback', args=[payment.pk]), {'id': 'pay_9', 'status': 'created', 'amount': 50000, 'currency': 'INR'}
         with mock.patch('clinic.payments.requests.get') as get:
             get.return_value.json.return_value = {'items': [item]}
@@ -1184,17 +1120,17 @@ class RazorpayTests(ClinicTestCase):
             get.assert_not_called()  # nobody signed in, so nothing is asked or shown
             self.client.force_login(self.ravi.user)
             self.assertEqual(self.client.get(url, follow=True).status_code, 404)
-            self.client.force_login(self.asha.user)
+            self.client.force_login(self.desk)
             self.assertContains(self.client.get(url, follow=True), 'has not received this payment')
             item['status'] = 'captured'
-            self.assertContains(self.client.get(url, follow=True), 'appointment is confirmed')
+            self.assertContains(self.client.get(url, follow=True), 'Serial number W1')
         payment.refresh_from_db()
         self.assertEqual((payment.status, payment.gateway_payment_id), ('paid', 'pay_9'))
 
     @override_settings(RAZORPAY_KEY_ID='rzp_test_x', RAZORPAY_KEY_SECRET='secret')
     def test_check_payment_asks_razorpay(self):
-        payment = Payment.objects.create(appointment=self.hold(), method='online', amount=500, order_id='order_1')
-        self.client.force_login(self.asha.user)
+        payment = Payment.objects.create(appointment=self.unpaid(), method='upi', amount=500, order_id='order_1')
+        self.client.force_login(self.desk)
         item = {'id': 'pay_9', 'status': 'created', 'amount': 50000, 'currency': 'INR'}
         with mock.patch('clinic.payments.requests.get') as get:
             get.return_value.json.return_value = {'items': [item]}
@@ -1209,7 +1145,7 @@ class RazorpayTests(ClinicTestCase):
     @override_settings(DEBUG=False)
     def test_no_simulation_in_production(self):
         with self.assertRaises(payments.GatewayError):
-            payments.start_payment(self.hold(), 'online')
+            payments.start_payment(self.unpaid(), 'upi')
 
     def webhook(self, order_id, amount=50000, secret='hook'):
         body = json.dumps({'event': 'payment.captured', 'payload': {'payment': {'entity': {
@@ -1218,7 +1154,7 @@ class RazorpayTests(ClinicTestCase):
                                 headers={'X-Razorpay-Signature': payments._hmac(secret, body)})
 
     def test_webhook(self):
-        payment = payments.start_payment(self.hold(), 'online')
+        payment = payments.start_payment(self.unpaid(), 'upi')
         self.assertEqual(self.webhook(payment.order_id, secret='wrong').status_code, 400)
         self.webhook(payment.order_id, amount=100)
         payment.refresh_from_db()
@@ -1256,12 +1192,8 @@ class ReceptionTests(ClinicTestCase):
         self.assertEqual((visit.status, visit.payments.get().method), (S.CONFIRMED, 'upi'))
 
     def test_paid_online_bookings_appear_without_searching(self):
-        tomorrow = booking.hold_slot(self.ravi, self.doctor, MONDAY + timedelta(days=1), time(9), 'Cough')
-        today = self.hold()
-        page = self.client.get(reverse('reception'))
-        self.assertContains(page, 'No online bookings yet')  # not paid
-        for visit in (tomorrow, today):
-            booking.mark_paid(payments.start_payment(visit, 'online'), f'pay_{visit.pk}')
+        self.assertContains(self.client.get(reverse('reception')), 'No online bookings yet')
+        tomorrow, today = self.booked(self.ravi, day=MONDAY + timedelta(days=1)), self.booked()
         page = self.client.get(reverse('reception'))
         self.assertEqual(list(page.context['online']), [today, tomorrow])
         self.assertContains(page, self.ravi.uid)
@@ -1322,8 +1254,7 @@ class ReceptionTests(ClinicTestCase):
         self.assertEqual(Patient.objects.filter(phone='9811111111').count(), 1)
 
     def test_send_to_nurse_shows_details_then_goes_to_nurse(self):
-        visit = self.hold()
-        booking.mark_paid(payments.start_payment(visit, 'online'), 'pay_1')
+        visit = self.booked()
         page = self.client.get(reverse('reception'), {'q': self.asha.uid}, follow=True)
         for text in ('Dr. A', 'Chest pain', 'paid ₹500', 'Send to nurse'):
             self.assertContains(page, text)
@@ -1369,8 +1300,7 @@ class ReceptionTests(ClinicTestCase):
             self.post('visit_action', visit.pk, 'cash')
             visit.refresh_from_db()
             tokens.append(visit.token)
-        booked = self.hold()
-        booking.mark_paid(payments.start_payment(booked, 'online'), 'pay_1')
+        booked = self.booked()
         self.assertContains(self.client.post(reverse('visit_action', args=[booked.pk, 'send-to-nurse']), follow=True), 'B1')
         self.assertEqual(tokens, ['W1', 'W2'])
 
@@ -1436,7 +1366,7 @@ class MedimoTests(ClinicTestCase):
             self.assertEqual(self.client.post(reverse('medimo_sync')).status_code, 404)
 
     def test_time_already_taken_here_keeps_the_payment_and_asks_for_a_new_slot(self):
-        booking.hold_slot(self.asha, self.doctor, MONDAY, time(10), 'Chest pain')
+        self.booked(start=time(10))
         self.assertEqual(self.call('medimo_busy', {'doctor': self.visit()['doctor']}).json(),
                          {'busy': [['2026-12-21T10:00:00+05:30', '2026-12-21T10:30:00+05:30']]})
         answer = self.call('medimo_sync', {'visits': [self.visit(start='2026-12-21T04:30:00Z')]}).json()
@@ -1460,9 +1390,6 @@ class MedimoTests(ClinicTestCase):
             self.assertRedirects(browser.get(bad), 'http://localhost:3000/patient', fetch_redirect_response=False)
             self.assertNotIn('_auth_user_id', browser.session)
 
-    def test_registration_and_booking_happen_in_medimo_only(self):
-        for name, there in (('home', ''), ('register', '/'), ('book', '/patient/book'), ('bills', '/patient/records')):
+    def test_signed_out_patients_are_sent_to_medimo(self):
+        for name, there in (('home', ''), ('my_visits', '/patient/records'), ('bills', '/patient/records')):
             self.assertRedirects(self.client.get(reverse(name)), 'http://localhost:3000' + there, fetch_redirect_response=False)
-        self.client.force_login(self.asha.user)
-        self.post('book', doctor=self.doctor.pk, date='2026-12-21', start='10:00', reason='Cough')
-        self.assertFalse(Appointment.objects.exists())

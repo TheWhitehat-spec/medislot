@@ -1,12 +1,12 @@
 {% extends 'clinic/base.html' %}
-{% block title %}{% if staff %}Staff login{% else %}Log in{% endif %}{% endblock %}{% block width %}narrow{% endblock %}{% block page %}arrive{% endblock %}{% block footer %}{% include 'clinic/_scene.html' %}{% endblock %}
+{% block title %}Staff login{% endblock %}{% block width %}narrow{% endblock %}{% block page %}arrive{% endblock %}{% block footer %}{% include 'clinic/_scene.html' %}{% endblock %}
 {% block content %}
-<nav class="tabs" aria-label="Who is logging in">
-  <a href="{% url 'login' %}" {% if not staff %}aria-current="page"{% endif %}>Patient</a>
-  <a href="{% url 'staff_login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}" {% if staff %}aria-current="page"{% endif %}>Staff</a>
-</nav>
-<h1>{% if staff %}Staff login{% else %}Patient login{% endif %}</h1>
-{% if staff %}<p>For everyone who works at the clinic.</p>{% endif %}
+{% if MEDIMO_URL %}<nav class="tabs" aria-label="Who is logging in">
+  <a href="{{ MEDIMO_URL }}/login">Patient</a>
+  <a href="{% url 'staff_login' %}" aria-current="page">Staff</a>
+</nav>{% endif %}
+<h1>Staff login</h1>
+<p>For everyone who works at the clinic.</p>
 <form method="post" novalidate>{% csrf_token %}
   {% for e in form.non_field_errors %}<p class="notice error" role="alert">{{ e }}</p>{% endfor %}
   {% include 'clinic/_field.html' with field=form.username %}
@@ -14,6 +14,5 @@
   <input type="hidden" name="next" value="{{ next }}">
   <button class="primary">Log in</button>
 </form>
-{% if staff %}<p class="muted">No account, or forgot your password? Ask the clinic administrator.</p>
-{% else %}<p>First visit? <a href="{% url 'register' %}">Create an account</a></p>{% endif %}
+<p class="muted">No account, or forgot your password? Ask the clinic administrator.</p>
 {% endblock %}

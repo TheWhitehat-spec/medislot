@@ -1,8 +1,0 @@
-{% extends 'clinic/base.html' %}
-{% block title %}Your patient ID{% endblock %}{% block width %}narrow{% endblock %}{% block page %}arrive{% endblock %}{% block footer %}{% include 'clinic/_scene.html' %}{% endblock %}
-{% block content %}
-<h1>This is your patient ID</h1>
-{% include 'clinic/_card.html' %}
-<p>Tell reception this number when you arrive. Your visits, prescriptions and payments are linked to it, so keep it safe. You can always find it under My visits.</p>
-<a class="button primary" href="{% url 'book' %}">Book an appointment</a>
-{% endblock %}

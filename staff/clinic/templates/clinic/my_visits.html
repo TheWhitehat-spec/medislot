@@ -9,9 +9,8 @@
       <header><h2>{{ v.doctor.name }}, {{ v.doctor.specialty }}</h2><span class="tag {{ v.status }}">{{ v.get_status_display }}</span></header>
       <p class="when">{% if v.status == 'needs_slot' %}Reception will give you a new time{% else %}{{ v.date|date:"l j F" }}{% if v.start_time %}, {{ v.start_time|date:"g:i A" }}{% endif %}{% endif %}</p>
       {% for step in steps %}<p class="notice">{{ step }}</p>{% endfor %}
-      {% if v.status == 'pending' and v.kind == 'online' %}<a class="button primary" href="{% url 'start_payment' v.pk %}">Pay ₹{{ FEE }} to confirm</a>{% endif %}
     </article>
-    {% empty %}<p>You have no visits yet. <a href="{% url 'book' %}">Book your first appointment</a>.</p>{% endfor %}
+    {% empty %}<p>You have no visits yet. <a href="{{ MEDIMO_URL }}/patient/book">Book your first appointment</a>.</p>{% endfor %}
   </div>
   <aside>
     {% include 'clinic/_card.html' %}

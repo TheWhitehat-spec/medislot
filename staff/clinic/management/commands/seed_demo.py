@@ -1,4 +1,3 @@
-import os
 from datetime import date, datetime, time, timedelta
 
 from django.conf import settings
@@ -6,28 +5,24 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from clinic.models import Appointment, Doctor, MedicalRecord, Patient, Payment, User
+from clinic.models import Appointment, Doctor, MedicalRecord, Patient, Payment
+
+PHONE = '9000000003'
 
 
 class Command(BaseCommand):
-    help = 'Create a test patient with one past visit (development only). Safe to run again.'
+    help = 'Create a test patient with one past visit, to look up at reception (development only). Safe to run again.'
 
     @transaction.atomic
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError('Test patients are only for development (DEBUG=1).')
-        phone, password = os.environ.get('PATIENT_PHONE'), os.environ.get('PATIENT_PASSWORD')
-        if not (phone and password):
-            raise CommandError('Set PATIENT_PHONE and PATIENT_PASSWORD in .env.')
         doctor = Doctor.objects.filter(specialty='General Physician').first()
         if not doctor:
             raise CommandError('Run "manage.py seed" first.')
-        user = User.objects.filter(phone=phone).first()
-        if user:
-            patient = Patient.objects.get(user=user)
-        else:
-            user = User.objects.create_user(phone, password)
-            patient = Patient.objects.create(user=user, name='Demo Patient', dob=date(1992, 6, 15), phone=phone)
+        patient = Patient.objects.filter(phone=PHONE, name='Demo Patient').first()
+        if not patient:
+            patient = Patient.objects.create(name='Demo Patient', dob=date(1992, 6, 15), phone=PHONE)
             day = timezone.localdate() - timedelta(days=1)
             while day.weekday() == 6 or Appointment.objects.filter(doctor=doctor, date=day, start_time=time(11)).exists():
                 day -= timedelta(days=1)
@@ -40,4 +35,4 @@ class Command(BaseCommand):
                 appointment=visit, diagnosis='Viral fever (sample data)', treatment='Rest and fluids (sample data)')
             record.prescriptions.create(medicine='Paracetamol', dosage='500 mg',
                                         frequency='Twice a day after food', duration='3 days')
-        self.stdout.write(f'{patient.name}: patient ID {patient.uid}, mobile {phone}')
+        self.stdout.write(f'{patient.name}: patient ID {patient.uid}')

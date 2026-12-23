@@ -24,9 +24,10 @@ This is a portfolio project. It runs on one computer with test payments and made
 
 ## With Medimo
 
-With `MEDIMO_URL` and `MEDIMO_SECRET` set in `.env`, paid bookings arrive at reception by themselves, and this app's own home, register and
-book pages send people to Medimo. Run `npm run dev` in the folder above: it starts this app too, and everything opens at http://localhost:3000.
-The join is in `clinic/medimo.py`. Leave both settings blank to run this app on its own.
+With `MEDIMO_URL` and `MEDIMO_SECRET` set in `.env`, paid bookings arrive at reception by themselves. Patients register, sign in and
+book in Medimo only; here they open their visits, bills and receipts, and pay for lab tests. Run `npm run dev` in the folder above: it starts this app too, and everything opens at http://localhost:3000.
+The join is in `clinic/medimo.py`. Leave both settings blank to run the staff
+side without it, for walk-in patients only.
 
 ## How a visit moves
 

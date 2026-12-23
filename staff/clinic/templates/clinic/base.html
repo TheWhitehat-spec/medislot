@@ -9,7 +9,7 @@
 </head>
 <body class="{% block page %}{% endblock %}">
 <header class="top">
-  <a class="brand" href="{% if user.is_authenticated %}{% url 'start' %}{% else %}{% url 'home' %}{% endif %}"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6Z"/></svg>{{ CLINIC_NAME }}</a>
+  <a class="brand" href="{% url 'home' %}"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6Z"/></svg>{{ CLINIC_NAME }}</a>
   <nav>
   {% if user.is_authenticated %}
     {% if user.role == 'reception' %}
@@ -25,11 +25,9 @@
     {% elif user.role == 'admin' %}
       <a href="{% url 'overview' %}">Overview</a><a href="{% url 'staff_list' %}">Staff accounts</a><a href="{% url 'admin:clinic_labtesttype_changelist' %}">Lab prices</a><a href="{% url 'admin:index' %}">All records</a>
     {% elif user.role == 'patient' %}
-      <a href="{% url 'my_visits' %}">My visits</a><a href="{% url 'bills' %}">Bills</a><a href="{% url 'book' %}">Book</a>
+      <a href="{% url 'my_visits' %}">My visits</a><a href="{% url 'bills' %}">Bills</a><a href="{{ MEDIMO_URL }}/patient/book">Book</a>
     {% endif %}
-    {% if user.from_medimo %}<a href="{{ MEDIMO_URL }}/patient">Back to my appointments</a>{% else %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}{% if user.role != 'patient' %}<input type="hidden" name="next" value="{% url 'staff_login' %}">{% endif %}<button class="link">Log out</button></form>{% endif %}
-  {% else %}
-    <a href="{% url 'login' %}">Log in</a><a href="{% url 'register' %}">Create account</a>
+    {% if user.role == 'patient' %}<a href="{{ MEDIMO_URL }}/patient">Back to my appointments</a>{% else %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">Log out</button></form>{% endif %}
   {% endif %}
   </nav>
 </header>

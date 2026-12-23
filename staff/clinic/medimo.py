@@ -120,7 +120,7 @@ def busy(data):
     doctor = _doctor(data['doctor'])
     taken = Appointment.objects.filter(
         doctor=doctor, date__gte=timezone.localdate(), start_time__isnull=False, status__in=Appointment.OCCUPYING,
-    ).exclude(status=S.PENDING, hold_expires_at__lte=timezone.now()) if doctor else []
+    ) if doctor else []
     return {'busy': [[start.isoformat(), (start + SLOT_LENGTH).isoformat()]
                      for a in taken for start in [_starts_at(a)]]}
 
