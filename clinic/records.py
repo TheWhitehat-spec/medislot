@@ -72,7 +72,7 @@ def build_record(patient):
             doc.add_paragraph()
         paid = visit.paid_payment
         if paid:
-            _labelled(doc, 'Payment', f'Rs. {paid.amount}, {paid.get_method_display()}, receipt {paid.pk}')
+            _labelled(doc, 'Payment', f'Rs. {paid.amount}, {paid.get_method_display()}, receipt {paid.receipt_no}')
 
     doc.sections[0].footer.paragraphs[0].text = (
         f'Patient ID {patient.uid}. Generated {timezone.localtime():%d %b %Y, %I:%M %p}.')

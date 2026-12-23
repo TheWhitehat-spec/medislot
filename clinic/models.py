@@ -243,12 +243,17 @@ class Payment(models.Model):
     amount = models.PositiveIntegerField(help_text='Rupees')
     order_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
     gateway_payment_id = models.CharField(max_length=64, blank=True)
+    medimo_receipt = models.CharField(max_length=20, blank=True)  # the number Medimo already gave the patient
     received_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['id']
+
+    @property
+    def receipt_no(self):
+        return self.medimo_receipt or str(self.pk)
 
 
 class MedicalRecord(models.Model):

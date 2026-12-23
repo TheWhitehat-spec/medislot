@@ -92,7 +92,8 @@ def receive(visit):
             appointment.save()
         Payment.objects.create(
             appointment=appointment, method=Payment.Method.ONLINE, status=Payment.Status.PAID, amount=paid['amount'],
-            order_id=paid['order_id'], gateway_payment_id=paid['payment_id'], paid_at=parse_datetime(paid['paid_at']))
+            order_id=paid['order_id'], gateway_payment_id=paid['payment_id'], medimo_receipt=paid['receipt'],
+            paid_at=parse_datetime(paid['paid_at']))
     return appointment
 
 

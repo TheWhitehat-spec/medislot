@@ -26,7 +26,7 @@
 <article class="bill">
   <div><strong>{% if p.purpose == 'lab' %}Lab tests ({{ p.lab_tests.all|length }}), {{ p.appointment.doctor.name }}{% elif p.purpose == 'pharmacy' %}Medicines, {{ p.appointment.doctor.name }}{% else %}{{ p.appointment.doctor.name }}, {{ p.appointment.doctor.specialty }}{% endif %}</strong><br>
     {% if p.appointment.status == 'needs_slot' %}Reception will give you a new time{% else %}Visit on {{ p.appointment.date|date:"j M Y" }}{% if p.appointment.start_time %}, {{ p.appointment.start_time|date:"g:i A" }}{% endif %}{% endif %}<br>
-    <small>Receipt {{ p.pk }}, paid {{ p.paid_at|date:"j M Y, g:i A" }}, {{ p.get_method_display }}{% if p.gateway_payment_id %}<br>Razorpay payment ID {{ p.gateway_payment_id }}{% endif %}</small></div>
+    <small>Receipt {{ p.receipt_no }}, paid {{ p.paid_at|date:"j M Y, g:i A" }}, {{ p.get_method_display }}{% if p.gateway_payment_id %}<br>Razorpay payment ID {{ p.gateway_payment_id }}{% endif %}</small></div>
   <strong class="amount">₹{{ p.amount }}</strong>
   <a class="button" href="{% url 'receipt' p.pk %}">Receipt</a>
 </article>

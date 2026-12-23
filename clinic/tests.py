@@ -181,7 +181,7 @@ class ReceiptTests(ClinicTestCase):
         self.assertContains(self.client.get(reverse('bills')), url)
         self.assertNotContains(self.client.get(reverse('my_visits')), url)
         page = self.client.get(url)
-        for expected in (self.asha.uid, 'pay_77', '₹500', '21 Dec 2026, 09:00 AM', 'Dr. A', 'receipt-'):
+        for expected in (self.asha.uid, 'pay_77', '₹500', '21 Dec 2026, 09:00 AM', 'Dr. A', f'receipt-{payment.pk}.png'):
             self.assertContains(page, expected)
         self.client.force_login(self.ravi.user)
         self.assertEqual(self.client.get(url).status_code, 404)
@@ -1383,7 +1383,8 @@ class MedimoTests(ClinicTestCase):
         return {'ref': self.REF, 'start': '2026-12-21T04:45:00.000Z', 'reason': 'Palpitations at night',
                 'doctor': {'name': 'Dr. A', 'specialty': 'Cardiologist'},
                 'patient': {'id': 'MS0000007', 'name': 'Meera Nair', 'dob': '1991-02-03', 'phone': '+91 98765 43210'},
-                'payment': {'amount': 500, 'order_id': 'order_1', 'payment_id': 'pay_1', 'paid_at': '2026-12-21T02:00:00Z'},
+                'payment': {'amount': 500, 'receipt': 'R2026-000042', 'order_id': 'order_1', 'payment_id': 'pay_1',
+                            'paid_at': '2026-12-21T02:00:00Z'},
                 **changes}
 
     def call(self, name, data, secret=None, age=0):
@@ -1408,6 +1409,15 @@ class MedimoTests(ClinicTestCase):
         self.client.force_login(self.desk)
         for page in (reverse('reception'), reverse('reception') + '?q=ms0000007'):
             self.assertContains(self.client.get(page, follow=True), 'Meera Nair')
+
+    def test_receipt_number_is_the_one_medimo_gave(self):
+        self.call('medimo_sync', {'visits': [self.visit()]})
+        visit = Appointment.objects.get()
+        self.client.force_login(visit.patient.user)
+        for page in (reverse('bills'), reverse('receipt', args=[visit.paid_payment.pk])):
+            self.assertContains(self.client.get(page), 'R2026-000042')
+        self.client.force_login(self.desk)
+        self.assertContains(self.client.get(reverse('patient', args=['MS0000007'])), 'R2026-000042')
 
     def test_whole_visit_moves_and_medimo_hears_where_it_is(self):
         self.call('medimo_sync', {'visits': [self.visit()]})

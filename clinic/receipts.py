@@ -19,7 +19,7 @@ def receipt_content(payment):
     else:
         when = f'{visit.date:%d %b %Y} (walk-in)'
     rows = [
-        ['Receipt number', str(payment.pk)],
+        ['Receipt number', payment.receipt_no],
         ['Paid on', _stamp(timezone.localtime(payment.paid_at))],
         ['Patient', patient.name],
         ['Patient ID', patient.uid],
@@ -39,5 +39,5 @@ def receipt_content(payment):
         'amount': f'\u20b9{payment.amount}',
         'rows': rows,
         'note': 'The advance booking fee is non-refundable.' if visit.kind == Appointment.Kind.ONLINE and consultation else '',
-        'filename': f'receipt-{payment.pk}.png',
+        'filename': f'receipt-{payment.receipt_no}.png',
     }
