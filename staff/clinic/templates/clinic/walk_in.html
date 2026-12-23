@@ -8,7 +8,10 @@
     {% for p in duplicates %}<p><a href="{% url 'patient' p.uid %}">{{ p.uid }} {{ p.name }}</a></p>{% endfor %}
     <label><input type="checkbox" name="confirm_new" value="1"> This is a different person, create a new ID</label></div>{% endif %}
   {% include 'clinic/_field.html' with field=form.name %}
-  {% include 'clinic/_dob.html' %}
+  <div class="pair">
+    {% include 'clinic/_field.html' with field=form.dob %}
+    <div class="field"><label for="age">Age</label><output id="age" for="id_dob" class="age">&ndash;</output></div>
+  </div>
   {% include 'clinic/_field.html' with field=form.phone %}
   {% include 'clinic/_field.html' with field=form.doctor %}
   {% include 'clinic/_field.html' with field=form.reason %}

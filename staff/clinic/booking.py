@@ -39,16 +39,12 @@ def bookable_dates(today=None):
     return [d for d in days if d.isocalendar()[:2] == today.isocalendar()[:2] and d.weekday() != SUNDAY]
 
 
-def slot_has_started(date, start):
-    return timezone.make_aware(datetime.combine(date, start)) <= timezone.now()
-
-
 def check_slot(date, start):
     if date not in bookable_dates():
         raise BookingError('That day is not open for booking.')
     if start not in slot_times():
         raise BookingError('That is not a consultation slot.')
-    if slot_has_started(date, start):
+    if timezone.make_aware(datetime.combine(date, start)) <= timezone.now():
         raise BookingError('That slot has already started. Choose a later one.')
 
 
@@ -60,28 +56,23 @@ def create_walk_in(patient, doctor, reason):
 
 
 @transaction.atomic
-def mark_paid(payment, gateway_payment_id='', received_by=None):
+def mark_paid(payment, gateway_payment_id):
     """Record a verified payment and move its appointment on. Bookings are paid in Medimo and never come here.
 
     Safe to call twice: the browser callback and the webhook may both arrive.
     """
-    changed = Payment.objects.filter(pk=payment.pk, status=Payment.Status.CREATED).update(
-        status=Payment.Status.PAID, gateway_payment_id=gateway_payment_id, paid_at=timezone.now(),
-        **({'received_by': received_by} if received_by else {}),
-    )
-    appointment = Appointment.objects.get(pk=payment.appointment_id)
+    if not Payment.objects.filter(pk=payment.pk, status=Payment.Status.CREATED).update(
+            status=Payment.Status.PAID, gateway_payment_id=gateway_payment_id, paid_at=timezone.now()):
+        return
     if payment.purpose == Payment.Purpose.LAB:
-        if changed:
-            LabTest.objects.filter(orders=payment, payment=None).update(payment=payment)
-        return appointment
-    if payment.purpose == Payment.Purpose.PHARMACY:
+        LabTest.objects.filter(orders=payment, payment=None).update(payment=payment)
+    elif payment.purpose == Payment.Purpose.PHARMACY:
         from .pharmacy import settle  # pharmacy builds on this module
-        if changed:
-            settle(payment)
-        return appointment
-    if changed and appointment.status in (S.PENDING, S.CANCELLED):
-        waiting_room.join(appointment, appointment.status, S.CONFIRMED)  # reception sends them to the nurse
-    return appointment
+        settle(payment)
+    else:
+        appointment = Appointment.objects.get(pk=payment.appointment_id)
+        if appointment.status in (S.PENDING, S.CANCELLED):
+            waiting_room.join(appointment, appointment.status, S.CONFIRMED)  # reception sends them to the nurse
 
 
 def reschedule(appointment, date, start):

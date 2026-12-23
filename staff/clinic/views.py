@@ -220,7 +220,6 @@ BILL_PAID = {
     Purpose.LAB: ('You can do the tests now.', 'The lab can now do your tests.'),
     Purpose.PHARMACY: ('Hand over the medicines.', ''),
 }
-# Test and medicine names are medical details, so Razorpay is only told the kind of bill.
 CHECKOUT_METHODS = ['upi', 'card', 'netbanking', 'wallet', 'emi', 'paylater']
 
 
@@ -248,6 +247,7 @@ def pay(request, pk):
     checkout = {
         'key': settings.RAZORPAY_KEY_ID, 'order_id': payment.order_id, 'amount': payment.amount * 100,
         'currency': 'INR', 'name': settings.CLINIC_NAME,
+        # Test and medicine names are medical details, so Razorpay is only told the kind of bill.
         'description': payment.get_purpose_display() if bill else f'Consultation with {appointment.doctor.name}',
         # Bank and OTP pages open in this tab, then return here. Popups are often blocked.
         'callback_url': request.build_absolute_uri(reverse('payment_callback', args=[payment.pk])),
@@ -347,18 +347,15 @@ def reception(request):
             return redirect('patient', exact.uid)
         results = Patient.objects.filter(Q(phone=query) | Q(name__icontains=query)).order_by('name')[:30]
 
-    base = Appointment.objects.select_related('patient', 'doctor', 'vitals').prefetch_related('payments')
-    today = base.filter(date=timezone.localdate())
-    paid = [S.CONFIRMED, *Appointment.IN_CLINIC, S.COMPLETED]  # stays listed all day, showing where the patient is
+    today = timezone.localdate()
+    visits = Appointment.objects.select_related('patient', 'doctor', 'vitals').order_by('id')
+    paid = visits.filter(status__in=[S.CONFIRMED, *Appointment.IN_CLINIC, S.COMPLETED])  # listed all day, with where they are
     return render(request, 'clinic/reception.html', {
-        'query': query, 'results': results,
-        'doctors': Doctor.objects.filter(active=True),
-        'today': timezone.localdate(),
-        'walk_ins': today.filter(status__in=paid, kind=Appointment.Kind.WALK_IN).order_by('id'),
-        'online': base.filter(status__in=paid, kind=Appointment.Kind.ONLINE, date__gte=timezone.localdate()).order_by(
-            'date', 'start_time', 'doctor'),
-        'unpaid': today.filter(status=S.PENDING, kind=Appointment.Kind.WALK_IN).order_by('id'),
-        'needs_slot': base.filter(status=S.NEEDS_SLOT).order_by('id'),
+        'query': query, 'results': results, 'doctors': Doctor.objects.filter(active=True), 'today': today,
+        'walk_ins': paid.filter(date=today, kind=Appointment.Kind.WALK_IN),
+        'online': paid.filter(date__gte=today, kind=Appointment.Kind.ONLINE).order_by('date', 'start_time', 'doctor'),
+        'unpaid': visits.filter(date=today, status=S.PENDING, kind=Appointment.Kind.WALK_IN),
+        'needs_slot': visits.filter(status=S.NEEDS_SLOT),
     })
 
 

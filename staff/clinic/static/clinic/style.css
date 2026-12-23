@@ -40,7 +40,7 @@ fieldset { border:0; padding:0; margin:0 0 1.5rem; min-width:0; }
 .attention { background:#fff3df; border-radius:8px; padding:1rem; margin-bottom:2rem; }
 .queues { display:grid; grid-template-columns:repeat(auto-fit,minmax(17rem,1fr)); gap:1.5rem; margin-bottom:2.5rem; }
 .queues section { background:var(--wash); border-radius:12px; padding:1.1rem 1.25rem; } .queues h2 small { display:block; font-weight:400; }
-.halves { display:grid; grid-template-columns:3fr 2fr; gap:2.5rem; } table { width:100%; border-collapse:collapse; } td { padding:.65rem .5rem .65rem 0; border-top:1px solid var(--line); }
+.halves { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2.5rem; } table { width:100%; border-collapse:collapse; } td { padding:.65rem .5rem .65rem 0; border-top:1px solid var(--line); }
 @media (max-width:52rem) { .split,.halves { grid-template-columns:minmax(0,1fr); gap:1.5rem; } .split aside { order:-1; } .halves section { overflow-x:auto; } }
 @media print { .top,.no-print,.notice,.scene { display:none; } main { padding:0; } }
 /* The serial number looks like the ticket it is: a yellow stub with a notch on each side. */
@@ -53,7 +53,6 @@ fieldset { border:0; padding:0; margin:0 0 1.5rem; min-width:0; }
 .tabs a { flex:1; padding:.7rem 1rem; text-align:center; text-decoration:none; color:var(--muted); font-weight:600; border-bottom:3px solid transparent; }
 .tabs a:hover { background:var(--wash); } .tabs a[aria-current] { color:var(--blue); border-bottom-color:var(--blue); }
 h3 { font-size:1rem; margin:1.25rem 0 .4rem; } .plain { list-style:none; margin:0; padding:0; }
-.open { margin-top:.6rem; }
 .medicine { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); gap:0 .75rem; padding-top:.9rem; margin-bottom:.4rem; border-top:1px solid var(--line); }
 .medicine .remove,.medicine > .error { grid-column:1/-1; margin-bottom:.75rem; }
 .past { border-top:1px solid var(--line); padding:.75rem 0; } .past summary { cursor:pointer; font-weight:600; } .past dl { margin:.6rem 0 0; }
@@ -61,7 +60,6 @@ h3 { font-size:1rem; margin:1.25rem 0 .4rem; } .plain { list-style:none; margin:
 .readings { display:flex; flex-wrap:wrap; gap:.25rem 1.25rem; margin:.5rem 0 1rem; }
 .lab { border-top:1px solid var(--line); padding:.9rem 0; } .lab header { display:flex; justify-content:space-between; gap:1rem; } .lab small { display:block; } .lab p { margin-bottom:.6rem; }
 .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 1rem; align-items:start; }
-.medicine.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .medicine.three { grid-template-columns:repeat(3,minmax(0,1fr)); } .medicine.sale { grid-template-columns:minmax(0,1fr) 7rem 9rem; }
 @media (max-width:40rem) { .medicine.three { grid-template-columns:minmax(0,1fr); } .medicine.sale { grid-template-columns:repeat(2,minmax(0,1fr)); } .medicine.sale > div:first-of-type { grid-column:1/-1; margin-bottom:.5rem; } }
 input.short { width:7rem; } input.date { width:11rem; } .actions label { font-weight:600; }
@@ -70,7 +68,6 @@ input.short { width:7rem; } input.date { width:11rem; } .actions label { font-we
 .danger { border-color:var(--bad); color:var(--bad); }
 .default-action { position:absolute; width:1px; height:1px; padding:0; border:0; overflow:hidden; clip-path:inset(50%); }
 .booked { table-layout:fixed; } .booked td:first-child { width:5.5rem; } .booked td:last-child { width:8.5rem; } .booked small { display:block; } .booked button { white-space:nowrap; }
-.halves.even { grid-template-columns:repeat(2,minmax(0,1fr)); } @media (max-width:52rem) { .halves.even { grid-template-columns:minmax(0,1fr); } }
 .light { display:flex; align-items:center; gap:.75rem; margin:.75rem 0 0; font-size:1.15rem; font-weight:700; }
 .light::before { content:""; width:1.75rem; height:1.75rem; border-radius:50%; background:currentColor; box-shadow:0 0 0 .3rem color-mix(in srgb,currentColor 22%,transparent); margin:.3rem; }
 .light.hold { color:var(--bad); } .light.send { color:var(--ok); }
@@ -82,7 +79,7 @@ input.short { width:7rem; } input.date { width:11rem; } .actions label { font-we
 .arrive .scene { position:absolute; z-index:-1; left:0; bottom:0; width:100%; height:max(41.7vw,11rem); }
 
 .visit h3 { margin:0; } aside > h2:first-child { margin-top:0; }
-.chat { border:1px solid var(--line); border-radius:12px; padding:1.1rem 1.25rem; } .chat .search { margin:1.25rem 0 .75rem; } .chat > p:last-child { margin-bottom:0; }
+.chat { border:1px solid var(--line); border-radius:12px; padding:1.1rem 1.25rem; }
 .record { margin-bottom:2rem; } .record article { border-top:1px solid var(--line); padding:.9rem 0; } .record h3 { margin:0 0 .5rem; } .record dl { margin:0; } .record td { vertical-align:top; overflow-wrap:anywhere; } .record td:first-child { width:7.5rem; white-space:nowrap; }
 
 /* Medimo, the same helper patients meet */

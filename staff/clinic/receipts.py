@@ -6,10 +6,6 @@ from .models import Appointment, Payment
 from .payments import BILLING
 
 
-def _stamp(moment):
-    return f'{moment:%d %b %Y, %I:%M %p}'
-
-
 def receipt_content(payment):
     visit, patient = payment.appointment, payment.appointment.patient
     if visit.status == Appointment.Status.NEEDS_SLOT:
@@ -20,7 +16,7 @@ def receipt_content(payment):
         when = f'{visit.date:%d %b %Y} (walk-in)'
     rows = [
         ['Receipt number', payment.receipt_no],
-        ['Paid on', _stamp(timezone.localtime(payment.paid_at))],
+        ['Paid on', f'{timezone.localtime(payment.paid_at):%d %b %Y, %I:%M %p}'],
         ['Patient', patient.name],
         ['Patient ID', patient.uid],
         ['Doctor', f'{visit.doctor.name}, {visit.doctor.specialty}'],

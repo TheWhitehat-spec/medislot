@@ -11,28 +11,6 @@ from .models import Appointment, Doctor, LabTest, LabTestType, MedicalRecord, Pr
 TOO_MANY = 'Too many attempts. Please wait 15 minutes and try again.'
 
 
-class PatientDetailsForm(forms.Form):
-    name = forms.CharField(label='Full name', max_length=100, widget=forms.TextInput(attrs={'autocomplete': 'name'}))
-    dob = forms.DateField(label='Date of birth', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
-    phone = forms.CharField(label='Mobile number', max_length=16, widget=forms.TextInput(
-        attrs={'type': 'tel', 'autocomplete': 'tel', 'inputmode': 'tel'}))
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['dob'].widget.attrs['max'] = timezone.localdate().isoformat()
-
-    def clean_dob(self):
-        dob, today = self.cleaned_data['dob'], timezone.localdate()
-        if dob > today:
-            raise ValidationError('Date of birth cannot be in the future.')
-        if dob.year < today.year - 120:
-            raise ValidationError('Check the year of birth.')
-        return dob
-
-    def clean_phone(self):
-        return normalise_phone(self.cleaned_data['phone'])
-
-
 class StaffLoginForm(AuthenticationForm):
     username = forms.CharField(label='Employee ID', max_length=20, widget=forms.TextInput(
         attrs={'autocomplete': 'username', 'autofocus': True, 'autocapitalize': 'characters', 'placeholder': 'e.g. DOC001'}))
@@ -67,12 +45,30 @@ class VisitForm(forms.Form):
 
 
 class SlotForm(forms.Form):
-    date = forms.DateField(error_messages={'required': 'Choose a day.'})
-    start = forms.TimeField(error_messages={'required': 'Choose a time.'})
+    date = forms.DateField()
+    start = forms.TimeField()
 
 
-class WalkInForm(PatientDetailsForm, VisitForm):
-    field_order = ['name', 'dob', 'phone', 'doctor', 'reason']
+class WalkInForm(VisitForm):
+    name = forms.CharField(label='Full name', max_length=100, widget=forms.TextInput(attrs={'autocomplete': 'name'}))
+    dob = forms.DateField(label='Date of birth', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+    phone = forms.CharField(label='Mobile number', max_length=16, widget=forms.TextInput(
+        attrs={'type': 'tel', 'autocomplete': 'tel', 'inputmode': 'tel'}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['dob'].widget.attrs['max'] = timezone.localdate().isoformat()
+
+    def clean_dob(self):
+        dob, today = self.cleaned_data['dob'], timezone.localdate()
+        if dob > today:
+            raise ValidationError('Date of birth cannot be in the future.')
+        if dob.year < today.year - 120:
+            raise ValidationError('Check the year of birth.')
+        return dob
+
+    def clean_phone(self):
+        return normalise_phone(self.cleaned_data['phone'])
 
 
 class ConsultationForm(forms.ModelForm):
