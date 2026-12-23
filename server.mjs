@@ -19,7 +19,7 @@ const app = next({ dev: !prod, hostname: '127.0.0.1', port });
 const handle = app.getRequestHandler();
 
 await app.prepare();
-if (process.env.STAFF_ORIGIN && process.env.STAFF_DIR) await startStaff(process.env.STAFF_ORIGIN, process.env.STAFF_DIR);
+if (process.env.STAFF_ORIGIN) await startStaff(process.env.STAFF_ORIGIN);
 createServer((req, res) => {
   // Read per request: Next.js loads .env while it prepares.
   const staff = process.env.STAFF_ORIGIN;

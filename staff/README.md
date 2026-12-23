@@ -2,7 +2,7 @@
 
 The staff half of MediSlot, a clinic web app. It carries a patient from the reception desk to the nurse, doctor, lab and pharmacy, and gives the administrator an overview of the day. Built with Python and Django.
 
-The patient half is **Medimo** (Next.js and TypeScript, in its own repository): patients register, book a time and pay there, and the paid booking arrives at reception by itself.
+The patient half is **Medimo** (Next.js and TypeScript, in [the folder above](../README.md)): patients register, book a time and pay there, and the paid booking arrives at reception by itself.
 
 ![Reception: doctors' lights, walk-ins and online bookings side by side](docs/reception.jpg)
 
@@ -25,7 +25,7 @@ This is a portfolio project. It runs on one computer with test payments and made
 ## With Medimo
 
 With `MEDIMO_URL` and `MEDIMO_SECRET` set in `.env`, paid bookings arrive at reception by themselves, and this app's own home, register and
-book pages send people to Medimo. Run `npm run dev` in Medimo's folder: it starts this app too, and everything opens at http://localhost:3000.
+book pages send people to Medimo. Run `npm run dev` in the folder above: it starts this app too, and everything opens at http://localhost:3000.
 The join is in `clinic/medimo.py`. Leave both settings blank to run this app on its own.
 
 ## How a visit moves
@@ -66,6 +66,8 @@ Medimo books for patients. For doctors he does one thing: type the patient ID, a
 prescriptions, newest first).
 
 ## Run
+
+From this folder:
 
     python -m venv .venv
     .venv\Scripts\pip install -r requirements.txt

@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('..');
 
 /* MediSlot 2.0: pine ink and mint from the clinic, marigold only for Medimo's own light and stamp. */
 :root {

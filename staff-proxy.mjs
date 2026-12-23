@@ -11,17 +11,19 @@ const STAFF_PATH = /^\/(staff|manage|reception|admin|visits|bills|appointments|p
 
 export const isStaffPath = (url) => STAFF_PATH.test(url);
 
-/** Starts the Django app in STAFF_DIR along with Medimo, unless it is already running. It stops with Medimo. */
-export async function startStaff(origin, dir) {
+const STAFF_DIR = join(import.meta.dirname, 'staff');
+
+/** Starts the Django app in staff/ along with Medimo, unless it is already running. It stops with Medimo. */
+export async function startStaff(origin) {
   const { hostname, port } = new URL(origin);
   const running = await new Promise((done) => {
     const s = connect({ host: hostname, port: Number(port) }, () => done(true)).on('error', () => done(false));
     s.on('connect', () => s.end());
   });
   if (running) return console.log(`> Staff side already running on ${origin}`);
-  const python = [join(dir, '.venv/Scripts/python.exe'), join(dir, '.venv/bin/python')].find(existsSync);
-  if (!python) return console.error(`> Staff side not started: no .venv in ${dir}`);
-  const child = spawn(python, ['manage.py', 'runserver', `${hostname}:${port}`, '--noreload'], { cwd: dir, stdio: 'inherit' });
+  const python = [join(STAFF_DIR, '.venv/Scripts/python.exe'), join(STAFF_DIR, '.venv/bin/python')].find(existsSync);
+  if (!python) return console.error(`> Staff side not started: no .venv in ${STAFF_DIR}`);
+  const child = spawn(python, ['manage.py', 'runserver', `${hostname}:${port}`, '--noreload'], { cwd: STAFF_DIR, stdio: 'inherit' });
   child.on('error', (e) => console.error(`> Staff side not started: ${e.message}`));
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
   process.on('exit', () => child.kill());
