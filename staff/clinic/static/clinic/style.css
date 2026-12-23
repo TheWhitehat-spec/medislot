@@ -65,6 +65,9 @@ h3 { font-size:1rem; margin:1.25rem 0 .4rem; } .plain { list-style:none; margin:
 input.short { width:7rem; } input.date { width:11rem; } .actions label { font-weight:600; }
 .after { margin-top:1rem; } .gap { margin-top:2rem; } .sub { display:block; font-weight:400; } .scroll { overflow-x:auto; }
 .money th { text-align:left; font-weight:400; padding:.5rem 1rem .5rem 0; } .money thead th { color:var(--muted); font-size:.875rem; } .money tbody th,.money tfoot th { border-top:1px solid var(--line); } .money td,.money thead th:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; } .money tfoot th { font-weight:600; }
+/* On a phone the Total column stays in view, and each staff account is stacked instead of sliding. */
+@media (max-width:40rem) { .money th,.money td { padding-right:.5rem; } .money thead th:not(:first-child) { white-space:normal; vertical-align:bottom; } .money tr > :last-child { position:sticky; right:0; padding:.5rem 0 .5rem .5rem; background:linear-gradient(90deg,var(--line) 1px,#fff 0); }
+  .people tr { display:grid; grid-template-columns:5rem minmax(0,1fr) auto; border-top:1px solid var(--line); padding:.65rem 0; } .people td { border:0; padding:0; } .people td:nth-child(3),.people td:nth-child(4) { grid-column:2/-1; } .people td:nth-child(5) { grid-area:1/3; } }
 .danger { border-color:var(--bad); color:var(--bad); }
 .default-action { position:absolute; width:1px; height:1px; padding:0; border:0; overflow:hidden; clip-path:inset(50%); }
 .booked { table-layout:fixed; } .booked td:first-child { width:5.5rem; } .booked td:last-child { width:8.5rem; } .booked small { display:block; } .booked button { white-space:nowrap; }
