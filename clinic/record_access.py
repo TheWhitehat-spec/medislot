@@ -3,6 +3,8 @@
 The patient gives the doctor their ID, and it opens the record while they have an open visit in the clinic.
 After that, the doctor gives the administrator a reason, and approval opens it for that doctor for an hour.
 """
+from contextlib import suppress
+
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -28,13 +30,9 @@ def may_open(doctor, patient):
 
 
 def ask_administrator(doctor, patient, reason):
-    """Returns False if this doctor is already waiting for an answer about this patient."""
-    try:
-        with transaction.atomic():
-            RecordRequest.objects.create(doctor=doctor, patient=patient, reason=reason)
-    except IntegrityError:
-        return False
-    return True
+    """Does nothing if this doctor is already waiting for an answer about this patient."""
+    with suppress(IntegrityError), transaction.atomic():
+        RecordRequest.objects.create(doctor=doctor, patient=patient, reason=reason)
 
 
 def decide(pk, administrator, approved):

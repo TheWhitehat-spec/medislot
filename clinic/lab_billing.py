@@ -22,14 +22,16 @@ def total(tests):
     return sum(t.price for t in tests)
 
 
+def by_visit(tests):
+    """[(visit, its tests)] for a query of lab tests."""
+    tests = tests.select_related('appointment__patient', 'appointment__doctor').order_by('appointment_id', 'id')
+    groups = [list(group) for _, group in groupby(tests, key=lambda t: t.appointment_id)]
+    return [(group[0].appointment, group) for group in groups]
+
+
 def bills_due(**filters):
     """[{visit, tests, total}] for every visit with unpaid tests."""
-    tests = unpaid(**filters).select_related('appointment__patient', 'appointment__doctor').order_by('appointment_id', 'id')
-    due = []
-    for _, group in groupby(tests, key=lambda t: t.appointment_id):
-        group = list(group)
-        due.append({'visit': group[0].appointment, 'tests': group, 'total': total(group)})
-    return due
+    return [{'visit': visit, 'tests': tests, 'total': total(tests)} for visit, tests in by_visit(unpaid(**filters))]
 
 
 def amount_due(appointment):

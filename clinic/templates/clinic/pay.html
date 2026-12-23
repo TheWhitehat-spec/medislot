@@ -2,7 +2,7 @@
 {% block title %}Payment{% endblock %}{% block width %}narrow{% endblock %}
 {% block content %}
 <h1>{% if at_desk %}Take {{ payment.get_method_display|cut:'Razorpay ' }} payment{% else %}{% if lines is not None %}Pay for {{ payment.get_purpose_display|lower }}{% else %}Pay to confirm{% endif %}{% endif %}</h1>
-<dl class="summary">
+<dl>
   <dt>Patient</dt><dd>{{ appointment.patient.name }} ({{ appointment.patient.uid }})</dd>
   {% if lines is not None %}<dt>{{ payment.get_purpose_display }}</dt><dd>{% for name, price in lines %}{{ name }}: {{ price }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>
   <dt>Total</dt><dd>₹{{ payment.amount }}</dd>{% else %}

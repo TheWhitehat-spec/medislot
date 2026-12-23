@@ -1,6 +1,4 @@
 """Nurse, doctor, lab and pharmacy screens. A visit's status decides whose screen it is on."""
-from itertools import groupby
-
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q
@@ -11,8 +9,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import flow, lab_billing, payments, pharmacy, record_access
 from .access import staff_only
-from .booking import BookingError
 from .allergies import clashes
+from .booking import BookingError
 from .forms import BillFormSet, ConsultationForm, NewLabTestFormSet, PrescriptionFormSet, VitalsForm
 from .models import Appointment, Doctor, LabTest, MedicalRecord, Patient, Payment, PharmacyOrder, RecordRequest, User, Vitals
 from .records import VISITS
@@ -30,10 +28,7 @@ lab_only, pharmacy_only = staff_only(User.Role.LAB), staff_only(User.Role.PHARMA
 
 def _outside_lists(**filters):
     """[(visit, tests)] for tests the patient will do at another lab."""
-    tests = LabTest.objects.filter(place=Place.OUTSIDE, **filters).select_related(
-        'appointment__patient', 'appointment__doctor').order_by('appointment_id', 'id')
-    return [(group[0].appointment, group) for group in
-            (list(g) for _, g in groupby(tests, key=lambda t: t.appointment_id))]
+    return lab_billing.by_visit(LabTest.objects.filter(place=Place.OUTSIDE, **filters))
 
 
 @nurse_only
@@ -184,8 +179,7 @@ def consultation(request, pk):
                 if lab_billing.cancel(visit.lab_tests.filter(pk__in=chosen)) < len(chosen):
                     messages.warning(request, 'A test was not cancelled, because it is being paid for or already done.')
         return _consultation_action(request, visit, action)
-    history = visit.patient.appointments.filter(status=S.COMPLETED).exclude(pk=visit.pk).select_related(
-        'doctor', 'record', 'vitals').prefetch_related('record__prescriptions', 'lab_tests')
+    history = _visits(visit.patient).filter(status=S.COMPLETED).exclude(pk=visit.pk)
     return render(request, 'clinic/consultation.html', {
         'visit': visit, 'patient': visit.patient, 'form': form, 'medicines': medicines, 'new_tests': new_tests,
         'record': record, 'order': order, 'history': history,
@@ -276,11 +270,8 @@ def lab_queue(request):
     for visit in visits:
         tests = [t for t in visit.lab_tests.all() if t.place == Place.CLINIC and not t.result_at]
         rows.append((visit, tests, sum(t.price for t in tests if not t.is_settled)))
-    sent = LabTest.objects.filter(place=Place.CLINIC, result_at__date=timezone.localdate()).select_related(
-        'appointment__patient').order_by('appointment_id', 'id')
-    return render(request, 'clinic/lab_queue.html', {'rows': rows, 'sent': [
-        (group[0].appointment, group) for group in
-        (list(g) for _, g in groupby(sent, key=lambda t: t.appointment_id))]})
+    sent = LabTest.objects.filter(place=Place.CLINIC, result_at__date=timezone.localdate())
+    return render(request, 'clinic/lab_queue.html', {'rows': rows, 'sent': lab_billing.by_visit(sent)})
 
 
 @lab_only
@@ -346,7 +337,7 @@ def pharmacy_queue(request):
         orders = list(active.filter(appointment__patient__uid=uid))
         for order in orders:
             if order.status == PS.NEW:
-                pharmacy.confirm_id(order, uid)
+                pharmacy.start(order)
         if len(orders) == 1:
             return redirect('pharmacy_file', orders[0].appointment_id)
         if orders:

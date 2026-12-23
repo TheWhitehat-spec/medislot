@@ -252,11 +252,11 @@ class Payment(models.Model):
 
 
 class MedicalRecord(models.Model):
-    appointment = models.OneToOneField(Appointment, on_delete=models.PROTECT, related_name='record')
     class Outcome(models.TextChoices):
         ADMISSION = 'admission', 'Refer for admission'
         HOSPITAL = 'hospital', 'Refer to another hospital'
 
+    appointment = models.OneToOneField(Appointment, on_delete=models.PROTECT, related_name='record')
     clinical_notes = models.TextField(blank=True)
     diagnosis = models.TextField(blank=True)
     treatment = models.TextField(blank=True)

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>{{ CLINIC_NAME }}</h1>
 <h2>Lab tests requested</h2>
-<dl class="summary">
+<dl>
   <dt>Patient</dt><dd>{{ patient.name }}, age {{ patient.age }}</dd>
   <dt>Patient ID</dt><dd class="num">{{ patient.uid }}</dd>
   <dt>Requested by</dt><dd>{{ visit.doctor.name }}, {{ visit.doctor.specialty }}</dd>

@@ -18,7 +18,6 @@ def _table(doc, rows, header=False):
         for cell, value in zip(table.add_row().cells, row):
             run = cell.paragraphs[0].add_run(str(value))
             run.bold = header and i == 0
-    return table
 
 
 def _labelled(doc, label, text):
@@ -27,27 +26,14 @@ def _labelled(doc, label, text):
     p.add_run(text or 'Not recorded')
 
 
-def _new_document(title):
+def build_record(patient):
     doc = Document()
     doc.styles['Normal'].font.name = 'Calibri'
     doc.styles['Normal'].font.size = Pt(11)
-    doc.core_properties.title = title
+    doc.core_properties.title = 'Medical record'
     doc.core_properties.author = settings.CLINIC_NAME
     doc.add_heading(settings.CLINIC_NAME, 0)
-    doc.add_heading(title, 1)
-    return doc
-
-
-def _finish(doc, patient):
-    doc.sections[0].footer.paragraphs[0].text = (
-        f'Patient ID {patient.uid}. Generated {timezone.localtime():%d %b %Y, %I:%M %p}.')
-    out = BytesIO()
-    doc.save(out)
-    return out.getvalue()
-
-
-def build_record(patient):
-    doc = _new_document('Medical record')
+    doc.add_heading('Medical record', 1)
     _table(doc, [
         ['Patient ID', patient.uid], ['Name', patient.name],
         ['Date of birth', f'{patient.dob:%d %b %Y} (age {patient.age})'], ['Mobile', patient.phone],
@@ -88,4 +74,8 @@ def build_record(patient):
         if paid:
             _labelled(doc, 'Payment', f'Rs. {paid.amount}, {paid.get_method_display()}, receipt {paid.pk}')
 
-    return _finish(doc, patient)
+    doc.sections[0].footer.paragraphs[0].text = (
+        f'Patient ID {patient.uid}. Generated {timezone.localtime():%d %b %Y, %I:%M %p}.')
+    out = BytesIO()
+    doc.save(out)
+    return out.getvalue()

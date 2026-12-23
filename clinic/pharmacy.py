@@ -1,15 +1,14 @@
 """The pharmacy counter: price a prescription, take payment, hand over medicines."""
-from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
 
 from .booking import BookingError
+from .lab_billing import ORDER_LIFETIME
 from .models import Payment, PharmacyOrder, Prescription
 
 PS = PharmacyOrder.Status
-ORDER_LIFETIME = timedelta(minutes=15)
 
 
 def _move(order, from_statuses, to_status, **fields):
@@ -19,9 +18,8 @@ def _move(order, from_statuses, to_status, **fields):
     order.refresh_from_db()
 
 
-def confirm_id(order, uid):
-    if uid.strip().upper() != order.appointment.patient.uid:
-        raise BookingError('That ID does not match this patient. Check the card.')
+def start(order):
+    """The patient has shown their card at the counter."""
     _move(order, [PS.NEW], PS.OPEN)
 
 
