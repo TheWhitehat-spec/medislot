@@ -157,10 +157,6 @@ a.link {
   text-decoration: underline;
 }
 
-code.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
 .brand {
   color: var(--brand);
 }

@@ -61,13 +61,6 @@ export function env(): Env {
   return cached;
 }
 
-/** Test hook: forget cached env after mutating process.env. */
-export function resetEnvCache() {
-  cached = null;
-}
-
-export const isProduction = () => env().NODE_ENV === 'production';
-
 export function isLocalhostOrigin(origin: string): boolean {
   try {
     const u = new URL(origin);

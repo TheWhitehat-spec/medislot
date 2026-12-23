@@ -55,8 +55,3 @@ export function useFragmentToken(): string {
   }, []);
   return token;
 }
-
-export function TokenField() {
-  const token = useFragmentToken();
-  return <input type="hidden" name="token" value={token} />;
-}

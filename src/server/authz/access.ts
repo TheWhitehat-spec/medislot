@@ -49,7 +49,6 @@ export interface Grant {
 }
 
 const CLINICAL: readonly Permission[] = ['visit:clinical', 'vitals:read', 'patient:history', 'visit:internal-notes'];
-const IN_PROGRESS: readonly VisitStatus[] = ['VITALS_DONE', 'WITH_DOCTOR', 'BILLING'];
 const NURSE_QUEUE: readonly VisitStatus[] = ['CONFIRMED', 'VITALS_DONE'];
 
 interface VisitFacts {
@@ -239,6 +238,3 @@ async function decide(ctx: SessionContext, perm: Permission, patientId: string, 
       return null;
   }
 }
-
-/** Patient visit statuses that still need the slot (used by scheduling checks later). */
-export const ACTIVE_VISIT_STATUSES: readonly VisitStatus[] = ['PENDING_PAYMENT', 'BOOKED', 'CONFIRMED', ...IN_PROGRESS];

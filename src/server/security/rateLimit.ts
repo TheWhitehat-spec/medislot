@@ -52,14 +52,6 @@ export async function enforce(key: string, limit: number, windowSec: number, cli
   if (!r.allowed) throw new RateLimitedError(r.retryAfterSec);
 }
 
-/** Returns remaining block time in seconds (0 if not blocked). Does not count an event. */
-export async function blockedFor(key: string, client: DbOrTx = db): Promise<number> {
-  const rows = await client.$queryRaw<{ s: number | null }[]>`
-    SELECT CEIL(EXTRACT(EPOCH FROM ("blockedUntil" - now())))::int AS s
-    FROM rate_limit_bucket WHERE "key" = ${key} AND "blockedUntil" > now()`;
-  return rows[0]?.s ?? 0;
-}
-
 export async function block(key: string, seconds: number, client: DbOrTx = db): Promise<void> {
   await client.$executeRaw`
     INSERT INTO rate_limit_bucket ("key", "windowStart", "count", "blockedUntil")

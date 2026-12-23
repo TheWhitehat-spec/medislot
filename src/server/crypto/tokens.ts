@@ -38,7 +38,3 @@ export function randomCode(length: number): string {
   for (let i = 0; i < length; i++) out += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return out;
 }
-
-export function normalizeCode(input: string): string {
-  return input.toUpperCase().replace(/[\s-]/g, '');
-}

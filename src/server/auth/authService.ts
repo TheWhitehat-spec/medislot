@@ -12,7 +12,7 @@ import { challenge } from '../security/challenge';
 import { verifyDeviceCookie } from './device';
 import { checkPasswordPolicy, dummyVerify, hashSecret, verifySecret } from './password';
 import { isStaff, mfaMandatory } from './policy';
-import { createSession, revokeAllSessions, revokeSession } from './session';
+import { createSession, revokeSession } from './session';
 import { consumeAuthToken, issueAuthToken } from './tokens';
 
 export const CONSENT_VERSION = '2026-11-v1';
@@ -255,10 +255,4 @@ export async function login(
 export async function logout(sessionId: string, userId: string, meta: RequestMeta): Promise<void> {
   await revokeSession(sessionId, 'LOGOUT');
   await audit({ action: 'LOGOUT', entityType: 'session', actorUserId: userId, sessionId }, meta);
-}
-
-export async function logoutAll(userId: string, meta: RequestMeta): Promise<number> {
-  const n = await revokeAllSessions(userId, 'LOGOUT_ALL');
-  await audit({ action: 'LOGOUT_ALL', entityType: 'user', entityId: userId, actorUserId: userId, details: { sessions: n } }, meta);
-  return n;
 }

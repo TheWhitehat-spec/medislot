@@ -45,8 +45,3 @@ export function requireRole(ctx: SessionContext, roles: readonly ProductRole[]):
 
 /** Marks an intentionally public action (login, register, ...). Exists so the CI guard check can see intent. */
 export function requirePublic(): void {}
-
-/** Dev outbox viewer only (DESIGN §14). */
-export function requireDevInspector(ctx: SessionContext): void {
-  if (ctx.user.role !== 'DEV_INSPECTOR') throw new ForbiddenError();
-}

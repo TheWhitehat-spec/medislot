@@ -27,9 +27,6 @@ export function sessionPolicy(role: Role, rememberDevice: boolean) {
 export const PENDING_SESSION_MS = 10 * MIN;
 /** Remember-device patients must re-enter their password for clinical content after this idle gap (M11). */
 export const CLINICAL_REAUTH_IDLE_MS = 30 * MIN;
-export const STEP_UP_TTL_MS = 2 * MIN;
-export const PIN_MAX_FAILURES = 5;
-export const RECOVERY_CODE_COUNT = 10;
 /** Lifetime of the temporary password Medimo emails to a new patient (DESIGN §20). */
 export const TEMP_PASSWORD_MS = 24 * HOUR;
 
@@ -39,19 +36,3 @@ export const TOKEN_TTL_MS = {
   STAFF_SETUP: 24 * HOUR,
   MFA_REENROLL: 24 * HOUR,
 } as const;
-
-/** Actions that require step-up re-authentication (DESIGN §3.3). APPROVE_* require fresh TOTP. */
-export const STEP_UP_ACTIONS = [
-  'RECORD_PAYMENT',
-  'REQUEST_REFUND',
-  'EXECUTE_REFUND',
-  'REQUEST_VOID',
-  'REQUEST_DISCOUNT',
-  'APPROVE_ADJUSTMENT',
-  'RESET_PATIENT_MFA',
-  'APPROVE_REQUEST',
-] as const;
-export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
-export const TOTP_ONLY_ACTIONS: readonly StepUpAction[] = ['APPROVE_ADJUSTMENT', 'APPROVE_REQUEST'];
-/** Patient MFA enrolment needs the password re-entered within this window (CP1-M4). */
-export const ENROLL_REAUTH_MS = 5 * MIN;
