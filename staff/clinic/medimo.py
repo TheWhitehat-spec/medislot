@@ -53,7 +53,7 @@ def _signed_post(view):
 
 def _doctor(named):
     """Same name and specialty, or the only doctor with that specialty. None if it is not clear who."""
-    doctors = Doctor.objects.filter(active=True, specialty=named['specialty'])
+    doctors = Doctor.objects.filter(specialty=named['specialty']).order_by('-active')
     return doctors.filter(name=named['name']).first() or (doctors.get() if doctors.count() == 1 else None)
 
 
@@ -116,11 +116,12 @@ def sync(data):
 
 @_signed_post
 def busy(data):
-    """Times one doctor is taken on this side, so Medimo does not offer them."""
+    """Times one doctor is taken on this side, so Medimo does not offer them. None: no new bookings at all."""
     doctor = _doctor(data['doctor'])
+    if not doctor or not doctor.active:
+        return {'busy': None}
     taken = Appointment.objects.filter(
-        doctor=doctor, date__gte=timezone.localdate(), start_time__isnull=False, status__in=Appointment.OCCUPYING,
-    ) if doctor else []
+        doctor=doctor, date__gte=timezone.localdate(), start_time__isnull=False, status__in=Appointment.OCCUPYING)
     return {'busy': [[start.isoformat(), (start + SLOT_LENGTH).isoformat()]
                      for a in taken for start in [_starts_at(a)]]}
 

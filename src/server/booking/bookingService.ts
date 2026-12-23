@@ -32,7 +32,8 @@ interface Doctor {
 /** Public list: names and specialties of doctors who take bookings. */
 export async function listDoctors(): Promise<Doctor[]> {
   const rows = await db.doctorProfile.findMany({ where: { active: true }, orderBy: { displayName: 'asc' }, select: { id: true, displayName: true, specialty: true } });
-  return rows.map((d) => ({ id: d.id, name: d.displayName, specialty: d.specialty }));
+  const atClinic = await Promise.all(rows.map(staffBusy));
+  return rows.filter((_, i) => atClinic[i]).map((d) => ({ id: d.id, name: d.displayName, specialty: d.specialty }));
 }
 
 export async function consultationFee(): Promise<{ id: string; name: string; amountMinor: number; currency: string } | null> {
@@ -65,6 +66,7 @@ export async function freeSlots(doctorId: string, opts: { userId?: string; leadM
     db.slotHold.findMany({ where: { doctorId, expiresAt: { gt: now }, ...(opts.userId && { userId: { not: opts.userId } }) }, select }),
     staffBusy(doctor),
   ]);
+  if (!atClinic) return {};
   const taken = [...visits, ...holds, ...atClinic];
   return Object.fromEntries(
     clinicWeek(now, tz).map((day) => {
@@ -101,7 +103,9 @@ async function wantedSlot(client: DbOrTx, doctorId: string, slotStart: string | 
   const grid = daySlots(day, doctor.slotMinutes, tz);
   const slot = grid.find((s) => s.start.getTime() === start.getTime());
   if (!slot || !bookableDays(now, tz).includes(day)) return 'SLOT_TAKEN';
-  return (await staffBusy(doctor)).some((v) => overlaps(slot, v)) ? 'SLOT_TAKEN' : { doctorId, day, grid, slot };
+  const atClinic = await staffBusy(doctor);
+  if (!atClinic) return 'DOCTOR_UNAVAILABLE';
+  return atClinic.some((v) => overlaps(slot, v)) ? 'SLOT_TAKEN' : { doctorId, day, grid, slot };
 }
 
 /** Call with the doctor-day lock held: clears stale holds, then says why `userId` can't have the slot. */

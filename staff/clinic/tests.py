@@ -1378,6 +1378,16 @@ class MedimoTests(ClinicTestCase):
         answer = self.call('medimo_sync', {'visits': [self.visit(doctor={'name': 'Dr. Z', 'specialty': 'Skin'})]}).json()
         self.assertEqual((answer['unknown_doctor'], Appointment.objects.count()), ([self.REF], 0))
 
+    def test_disabled_doctor_takes_no_new_bookings_and_loses_no_paid_one(self):
+        Doctor.objects.filter(pk=self.doctor.pk).update(active=False)
+        Doctor.objects.create(name='Dr. C', specialty='Cardiologist')  # must not be given Dr. A's patient
+        self.assertEqual(self.call('medimo_busy', {'doctor': self.visit()['doctor']}).json(), {'busy': None})
+        # Someone already at the checkout can still pay: reception has to see them.
+        self.call('medimo_sync', {'visits': [self.visit()]})
+        self.assertEqual(Appointment.objects.get().doctor, self.doctor)
+        self.client.force_login(self.desk)
+        self.assertContains(self.client.get(reverse('reception')), 'Meera Nair')
+
     def test_patient_opens_only_their_own_record_and_each_link_works_once(self):
         self.call('medimo_sync', {'visits': [self.visit()]})
         link = self.link()

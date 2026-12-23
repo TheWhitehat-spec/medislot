@@ -32,12 +32,12 @@ export function staffEntry(patientId: string, page: 'visits' | 'bills'): string 
   return `/medimo/enter/?token=${body}.${sign('enter', body)}`;
 }
 
-/** Times a doctor is taken on the staff side. If it cannot be asked, reception sorts out any clash. */
-export async function staffBusy(doctor: { displayName: string; specialty: string }): Promise<{ slotStart: Date; slotEnd: Date }[]> {
+/** Times a doctor is taken on the staff side, or `null` if they take no bookings. If it cannot be asked, reception sorts out any clash. */
+export async function staffBusy(doctor: { displayName: string; specialty: string }): Promise<{ slotStart: Date; slotEnd: Date }[] | null> {
   if (!staffLinked()) return [];
   try {
-    const { busy } = await callStaff<{ busy: [string, string][] }>('/medimo/busy/', { doctor: { name: doctor.displayName, specialty: doctor.specialty } });
-    return busy.map(([start, end]) => ({ slotStart: new Date(start), slotEnd: new Date(end) }));
+    const { busy } = await callStaff<{ busy: [string, string][] | null }>('/medimo/busy/', { doctor: { name: doctor.displayName, specialty: doctor.specialty } });
+    return busy && busy.map(([start, end]) => ({ slotStart: new Date(start), slotEnd: new Date(end) }));
   } catch {
     return [];
   }
