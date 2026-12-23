@@ -44,7 +44,7 @@ fieldset { border:0; padding:0; margin:0 0 1.5rem; min-width:0; }
 @media (max-width:52rem) { .split,.halves { grid-template-columns:minmax(0,1fr); gap:1.5rem; } .split aside { order:-1; } .halves section { overflow-x:auto; } }
 @media print { .top,.no-print,.notice,.scene { display:none; } main { padding:0; } }
 /* The serial number looks like the ticket it is: a yellow stub with a notch on each side. */
-.token { display:inline-block; font:700 1.35rem/1.2 var(--display); padding:.15rem .8rem; margin-right:.35rem; color:var(--ink); border-radius:6px; background:radial-gradient(circle at 0 50%,transparent .3rem,var(--sun) .33rem) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent .3rem,var(--sun) .33rem) right/51% 100% no-repeat; print-color-adjust:exact; -webkit-print-color-adjust:exact; } .token:empty { display:none; }
+.token { display:inline-block; font:700 1.35rem/1.2 var(--display); padding:.15rem .8rem; margin-right:.35rem; color:var(--ink); border-radius:6px; background:radial-gradient(circle at 0 50%,transparent .3rem,var(--sun) .33rem) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent .3rem,var(--sun) .33rem) right/51% 100% no-repeat; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 .receipt { display:block; width:100%; height:auto; border:1px solid var(--line); margin-bottom:1.25rem; }
 .amount,.money td { font-family:var(--display); } .bill { display:grid; grid-template-columns:minmax(0,1fr) auto 9rem; gap:.5rem 1.5rem; align-items:center; padding:1rem 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .attention .bill { border-top-color:#e6cfa3; } .attention .bill:last-child { padding-bottom:0; } .amount { font-size:1.25rem; font-variant-numeric:tabular-nums; }

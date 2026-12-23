@@ -42,7 +42,8 @@ def nurse_room(request):
         doctors_seen.add(visit.doctor_id)
     return render(request, 'clinic/nurse_room.html', {
         'doctors': Doctor.objects.filter(active=True), 'waiting': waiting,
-        'to_print': len(_outside_lists(printed_at=None))})
+        'to_print': Appointment.objects.filter(
+            lab_tests__place=Place.OUTSIDE, lab_tests__printed_at=None).distinct().count()})
 
 
 @nurse_only
@@ -71,34 +72,29 @@ def forward_visit(request, pk):
 
 
 @nurse_only
+@require_GET
 def outside_tests(request):
     """Lists for outside labs. The ID must be read from the patient's card, so it is not shown here."""
-    if request.method == 'POST':
-        visit = get_object_or_404(Appointment.objects.select_related('patient'), pk=_number(request.POST.get('visit')))
-        if request.POST.get('uid', '').strip().upper() != visit.patient.uid:
-            messages.error(request, f'That ID does not belong to {visit.patient.name}. Check the card.')
-            return redirect('outside_tests')
-        visit.lab_tests.filter(place=Place.OUTSIDE, printed_at=None).update(printed_at=timezone.now())
-        return redirect('outside_slip', visit.pk)
     return render(request, 'clinic/outside_tests.html', {
         'waiting': _outside_lists(printed_at=None),
         'printed': _outside_lists(printed_at__date=timezone.localdate())})
 
 
 @nurse_only
-@require_GET
 def outside_slip(request, pk):
+    """One list to print. It opens once the ID from the patient's card has been typed in."""
+    if request.method == 'POST':
+        visit = get_object_or_404(Appointment.objects.select_related('patient'), pk=pk)
+        if request.POST.get('uid', '').strip().upper() != visit.patient.uid:
+            messages.error(request, f'That ID does not belong to {visit.patient.name}. Check the card.')
+            return redirect('outside_tests')
+        visit.lab_tests.filter(place=Place.OUTSIDE, printed_at=None).update(printed_at=timezone.now())
+        return redirect('outside_slip', pk)
     lists = _outside_lists(appointment=pk, printed_at__isnull=False)
     if not lists:
         raise Http404
     visit, tests = lists[0]
     return render(request, 'clinic/outside_slip.html', {'visit': visit, 'patient': visit.patient, 'tests': tests})
-
-
-def _number(text):
-    if not (text and text.isascii() and text.isdigit()):
-        raise Http404
-    return int(text)
 
 
 # Doctor

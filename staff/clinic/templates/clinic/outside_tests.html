@@ -7,7 +7,7 @@
 <article class="lab">
   <h2>{{ visit.patient.name }}</h2>
   <p>{{ tests|length }} test{{ tests|length|pluralize }}, prescribed by {{ visit.doctor.name }} on {{ visit.date|date:"j M Y" }}</p>
-  <form method="post" class="actions">{% csrf_token %}<input type="hidden" name="visit" value="{{ visit.pk }}">
+  <form method="post" action="{% url 'outside_slip' visit.pk %}" class="actions">{% csrf_token %}
     <label for="uid-{{ visit.pk }}">ID on the card</label><input class="short" id="uid-{{ visit.pk }}" name="uid" maxlength="12" autocomplete="off" required>
     <button class="primary">Confirm and print</button></form>
 </article>
