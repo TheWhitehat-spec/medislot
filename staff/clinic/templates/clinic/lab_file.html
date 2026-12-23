@@ -1,0 +1,23 @@
+{% extends 'clinic/base.html' %}
+{% block title %}{{ patient.uid }} lab tests{% endblock %}
+{% block content %}
+<p><a href="{% url 'lab_queue' %}">Back to lab tests</a></p>
+<h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}</h1>
+{% if at_lab and total %}
+<section class="attention"><h2>To pay: ₹{{ total }}</h2>
+  <p>{% for t in pending %}{% if not t.is_settled %}{{ t.name }}, ₹{{ t.price }}<br>{% endif %}{% endfor %}</p>
+  {% include 'clinic/_take_payment.html' %}
+  <form method="post" class="after">{% csrf_token %}<button class="link" name="action" value="decline">Patient does not want these tests here</button></form>
+</section>{% endif %}
+{% for p in paid %}<p class="notice success">Paid ₹{{ p.amount }}, {{ p.get_method_display }}. <a href="{% url 'receipt' p.pk %}">Print bill</a></p>{% endfor %}
+{% if at_lab %}
+<form method="post">{% csrf_token %}
+  {% for t in pending %}<div class="lab"><h2>{{ t.name }}</h2>
+    {% if t.instructions %}<p>{{ t.instructions }}</p>{% endif %}
+    {% if t.is_settled %}<div class="field"><label for="result-{{ t.pk }}">Result</label><textarea id="result-{{ t.pk }}" name="result-{{ t.pk }}" rows="3" maxlength="5000">{{ t.result }}</textarea></div>
+    {% else %}<p class="muted">Take the payment first.</p>{% endif %}</div>{% endfor %}
+  {% if not total %}<div class="actions"><button name="action" value="save">Save, not finished</button><button class="primary" name="action" value="send">Send reports to doctor</button></div>{% endif %}
+</form>
+{% else %}<p>This file is back with the doctor.</p>{% endif %}
+{% for t in done %}<div class="lab"><h2>{{ t.name }}</h2><p class="reason">{{ t.result }}</p><small>Sent {{ t.result_at|date:"j M, g:i A" }}</small></div>{% endfor %}
+{% endblock %}

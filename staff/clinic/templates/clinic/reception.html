@@ -1,0 +1,30 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Reception{% endblock %}{% block width %}full{% endblock %}
+{% block content %}
+<form class="search" role="search"><label for="q">Patient ID, mobile number or name</label>
+  <div><input id="q" name="q" value="{{ query }}" autofocus><button class="primary">Find patient</button><a class="button" href="{% url 'walk_in' %}">New walk-in</a></div></form>
+{% if results is not None %}
+<section><h2>Search results</h2>
+  {% for p in results %}<p><a href="{% url 'patient' p.uid %}"><b class="num">{{ p.uid }}</b> {{ p.name }}</a>, age {{ p.age }}, {{ p.phone }}</p>{% empty %}<p>No patient matches “{{ query }}”.</p>{% endfor %}
+</section>{% endif %}
+
+<div data-live>
+{% if needs_slot %}<section class="attention"><h2>Paid, needs a new slot</h2>
+  {% for a in needs_slot %}<p><a href="{% url 'patient' a.patient.uid %}"><b class="num">{{ a.patient.uid }}</b> {{ a.patient.name }}</a>, {{ a.doctor.name }}, {{ a.patient.phone }}</p>{% endfor %}</section>{% endif %}
+
+{% include 'clinic/_lights.html' %}
+<h1>Booked appointments</h1>
+<div class="halves even">
+<section><h2>Walk-ins</h2>
+  {% if walk_ins %}<h3>Today</h3><table class="booked">{% for a in walk_ins %}{% include 'clinic/_booked_row.html' %}{% endfor %}</table>
+  {% else %}<p class="muted">No walk-ins yet today. They appear here as soon as they pay.</p>{% endif %}
+  {% if unpaid %}<h3>Still to pay</h3><table class="booked">{% for a in unpaid %}{% include 'clinic/_booked_row.html' %}{% endfor %}</table>{% endif %}</section>
+<section><h2>Online bookings</h2>
+  {% regroup online by date as days %}{% for day in days %}
+  <h3>{% if day.grouper == today %}Today{% else %}{{ day.grouper|date:"l j F" }}{% endif %}</h3>
+  <table class="booked">{% for a in day.list %}{% include 'clinic/_booked_row.html' %}{% endfor %}</table>
+  {% empty %}<p class="muted">No online bookings yet. They appear here as soon as a patient pays.</p>{% endfor %}</section>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

@@ -1,0 +1,5 @@
+<h1>Doctors</h1>
+<div class="queues">{% for doctor in doctors %}
+  <section><h2>{{ doctor.name }}<small>{{ doctor.specialty }}</small></h2>
+  <p class="light {% if doctor.sending %}send{% else %}hold{% endif %}">{% if doctor.sending %}Send patients in{% else %}Hold patients{% endif %}</p></section>{% endfor %}
+</div>

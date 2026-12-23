@@ -1,0 +1,25 @@
+{% extends 'clinic/base.html' %}
+{% block title %}{{ patient.uid }} {{ patient.name }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'doctor_room' %}">Back to patients</a></p>
+{% include 'clinic/_find_record.html' %}
+<h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}, age {{ patient.age }}</h1>
+{% if approval %}<p class="notice warning">Opened for an emergency until {{ approval.open_until|date:"g:i A" }}. Reason: {{ approval.reason }}</p>{% endif %}
+{% include 'clinic/_allergies.html' %}
+<section class="record"><h2>Visits</h2>
+{% for v in visits %}
+<article><h3>{{ v.date|date:"j M Y" }}, {{ v.doctor.name }}{% if v.status != 'completed' %} <span class="tag">{{ v.get_status_display }}</span>{% endif %}</h3>
+  <dl><dt>Reason</dt><dd>{{ v.reason|linebreaksbr }}</dd>
+    {% if v.vitals %}<dt>Vitals</dt><dd>{% for label, value in v.vitals.readings %}{{ label }} {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+    {% if v.record %}<dt>Diagnosis</dt><dd>{{ v.record.diagnosis|default:'Not recorded'|linebreaksbr }}</dd>
+      {% if v.record.clinical_notes %}<dt>Clinical notes</dt><dd>{{ v.record.clinical_notes|linebreaksbr }}</dd>{% endif %}
+      {% if v.record.treatment %}<dt>Treatment</dt><dd>{{ v.record.treatment|linebreaksbr }}</dd>{% endif %}
+      {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.get_outcome_display }}. {{ v.record.referral_details|linebreaksbr }}</dd>{% endif %}{% endif %}</dl></article>
+{% empty %}<p class="muted">No visits yet.</p>{% endfor %}</section>
+<section class="record"><h2>Lab tests</h2>
+{% if tests %}<table>{% for t in tests %}<tr><td>{{ t.appointment.date|date:"j M Y" }}</td><td><strong>{{ t.name }}</strong><br>{% if t.result_at %}{{ t.result|linebreaksbr }}{% else %}<span class="muted">{{ t.progress }}</span>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">No lab tests.</p>{% endif %}</section>
+<section class="record"><h2>Prescriptions</h2>
+{% if medicines %}<table>{% for m in medicines %}<tr><td>{{ m.record.appointment.date|date:"j M Y" }}</td><td><strong>{{ m.medicine }}</strong>, {{ m.dosage }}<br>{{ m.frequency }}, {{ m.duration }}. {{ m.record.appointment.doctor.name }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">No prescriptions.</p>{% endif %}</section>
+{% endblock %}

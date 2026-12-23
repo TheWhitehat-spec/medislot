@@ -1,0 +1,21 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Staff nurse{% endblock %}{% block width %}full{% endblock %}
+{% block content %}
+<div data-live>
+{% if to_print %}<p class="notice warning">{{ to_print }} patient{{ to_print|pluralize }} to collect a lab test list. <a href="{% url 'outside_tests' %}">Print lists</a></p>{% endif %}
+{% include 'clinic/_lights.html' %}
+<h1>Appointments</h1>
+{% for a in waiting %}
+<article class="visit">
+  <header><h2><span class="token">{{ a.token }}</span> <span class="num">{{ a.patient.uid }}</span> {{ a.patient.name }}, age {{ a.patient.age }}</h2>{% if a.is_next %}<span class="tag waiting">Next for {{ a.doctor.name }}</span>{% endif %}</header>
+  <p class="muted">{{ a.doctor.name }}, {{ a.doctor.specialty }}. {% if a.start_time %}Booked {{ a.start_time|date:"g:i A" }}{% else %}Walk-in{% endif %}, arrived {{ a.checked_in_at|date:"g:i A" }}</p>
+  {% if a.vitals %}
+  {% include 'clinic/_allergies.html' with patient=a.patient %}
+  <p class="readings">{% for label, value in a.vitals.readings %}<span>{{ label }} <b>{{ value }}</b></span> {% endfor %}</p>
+  <form method="post" action="{% url 'forward_visit' a.pk %}" class="actions">{% csrf_token %}<button class="primary">Forward to doctor</button><a href="{% url 'record_vitals' a.pk %}">Change vital checks</a></form>
+  {% else %}<a class="button primary" href="{% url 'record_vitals' a.pk %}">Vital checks</a>{% endif %}
+</article>
+{% empty %}<p class="muted">Nobody waiting. Patients appear here when reception sends them.</p>{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

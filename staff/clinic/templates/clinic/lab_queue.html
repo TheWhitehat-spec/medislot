@@ -1,0 +1,17 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Lab{% endblock %}
+{% block content %}
+<div data-live>
+<h1>Lab tests</h1>
+{% for visit, tests, due in rows %}
+<article class="lab">
+  <header><h2><span class="num">{{ visit.patient.uid }}</span> {{ visit.patient.name }}</h2><span class="tag {% if due %}pending{% else %}waiting{% endif %}">{% if due %}₹{{ due }} to pay{% else %}Ready for tests{% endif %}</span></header>
+  <p>{% for t in tests %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+  <a class="button{% if forloop.first %} primary{% endif %}" href="{% url 'lab_file' visit.pk %}">Open</a>
+</article>
+{% empty %}<p class="muted">No tests waiting. They appear here when a doctor sends a patient.</p>{% endfor %}
+{% if sent %}<h2>Sent to doctors today</h2>
+{% for visit, tests in sent %}<p><a href="{% url 'lab_file' visit.pk %}"><span class="num">{{ visit.patient.uid }}</span> {{ visit.patient.name }}</a>: {% for t in tests %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endfor %}{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

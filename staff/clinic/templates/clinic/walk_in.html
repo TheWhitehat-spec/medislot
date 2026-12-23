@@ -1,0 +1,18 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}New walk-in{% endblock %}{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>New walk-in patient</h1>
+<p>Been here before? <a href="{% url 'reception' %}">Find them by ID or mobile number</a> instead.</p>
+<form method="post" novalidate>{% csrf_token %}
+  {% if duplicates %}<div class="notice warning"><strong>This may be an existing patient:</strong>
+    {% for p in duplicates %}<p><a href="{% url 'patient' p.uid %}">{{ p.uid }} {{ p.name }}</a></p>{% endfor %}
+    <label><input type="checkbox" name="confirm_new" value="1"> This is a different person, create a new ID</label></div>{% endif %}
+  {% include 'clinic/_field.html' with field=form.name %}
+  {% include 'clinic/_dob.html' %}
+  {% include 'clinic/_field.html' with field=form.phone %}
+  {% include 'clinic/_field.html' with field=form.doctor %}
+  {% include 'clinic/_field.html' with field=form.reason %}
+  <button class="primary">Create patient ID</button>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/age.js' %}"></script>{% endblock %}

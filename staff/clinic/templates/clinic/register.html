@@ -1,0 +1,16 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Create account{% endblock %}{% block width %}narrow{% endblock %}{% block page %}arrive{% endblock %}{% block footer %}{% include 'clinic/_scene.html' %}{% endblock %}
+{% block content %}
+<h1>Create your account</h1>
+<p>You will get a 5-digit patient ID to use at every visit.</p>
+<form method="post" novalidate>{% csrf_token %}
+  {% include 'clinic/_field.html' with field=form.name %}
+  {% include 'clinic/_dob.html' %}
+  {% include 'clinic/_field.html' with field=form.phone %}
+  {% include 'clinic/_field.html' with field=form.password %}
+  {% include 'clinic/_field.html' with field=form.password2 %}
+  {% include 'clinic/_field.html' with field=form.uid %}
+  <button class="primary">Create account</button>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/age.js' %}"></script>{% endblock %}

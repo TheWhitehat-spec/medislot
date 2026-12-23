@@ -1,0 +1,9 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Staff accounts{% endblock %}
+{% block content %}
+<div class="split"><div>
+<h1>Staff accounts</h1>
+<div class="scroll"><table>{% for p in staff %}<tr><td class="num"><b>{{ p.employee_id }}</b></td><td><a href="{% url 'staff_detail' p.pk %}">{% if p.doctor %}{{ p.doctor.name }}{% else %}{{ p.first_name|default:p.get_role_display }}{% endif %}</a></td><td>{{ p.get_role_display }}{% if p.doctor %}, {{ p.doctor.specialty }}{% endif %}</td><td class="num">{{ p.phone }}</td><td>{% if p.is_active %}<span class="tag waiting">Active</span>{% else %}<span class="tag pending">Disabled</span>{% endif %}</td></tr>{% endfor %}</table></div>
+</div><aside><h2>Create an account</h2><p class="muted">The employee ID is given automatically.</p>
+<form method="post" novalidate>{% csrf_token %}{% for field in form %}{% include 'clinic/_field.html' %}{% endfor %}<button class="primary wide">Create account</button></form></aside></div>
+{% endblock %}

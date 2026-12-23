@@ -1,0 +1,25 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<form class="actions no-print"><label for="date">Day</label><input class="short date" type="date" id="date" name="date" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"><button>Show</button></form>
+<div data-live>
+{% if record_requests %}<section class="attention gap"><h2>Emergency record requests</h2>
+{% for r in record_requests %}<form method="post" action="{% url 'answer_request' r.pk %}" class="bill">{% csrf_token %}
+  <div><strong>{% firstof r.doctor.doctor.name r.doctor.employee_id %}</strong> asks to open the record of {{ r.patient.name }} <span class="num">({{ r.patient.uid }})</span>, {{ r.created_at|date:"j M, g:i A" }}.<br>{{ r.reason }}</div>
+  <button name="answer" value="approve" class="primary">Open for one hour</button><button name="answer" value="decline">Decline</button></form>{% endfor %}</section>{% endif %}
+<h1 class="gap">{% if day == today %}Today, {% endif %}{{ day|date:"l j F Y" }}</h1>
+<h2>Payments received: ₹{{ grand_total }}</h2>
+<div class="scroll"><table class="money"><thead><tr><th></th>{% for m in methods %}<th>{{ m }}</th>{% endfor %}<th>Total</th></tr></thead>
+<tbody>{% for label, amounts, total in counters %}<tr><th>{{ label }}</th>{% for a in amounts %}<td>{% if a %}₹{{ a }}{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}<td><strong>₹{{ total }}</strong></td></tr>{% endfor %}</tbody>
+<tfoot><tr><th>Total</th>{% for a in column_totals %}<td>₹{{ a }}</td>{% endfor %}<td><strong>₹{{ grand_total }}</strong></td></tr></tfoot></table></div>
+{% if to_check %}<section class="attention gap"><h2>Payments to check</h2><p>This money arrived after the bill was changed or paid another way. A refund may be due.</p>
+{% for p in to_check %}<p>₹{{ p.amount }}, {{ p.get_purpose_display }}, {{ p.appointment.patient.name }} <span class="num">({{ p.appointment.patient.uid }})</span>, {{ p.paid_at|date:"j M, g:i A" }}. <a href="{% url 'receipt' p.pk %}">Receipt</a></p>{% endfor %}</section>{% endif %}
+<h2 class="gap">Appointments closed: {{ closed.total }}</h2>
+<div class="scroll"><table class="money"><thead><tr><th></th><th>Online</th><th>Walk-in</th><th>Total</th></tr></thead>
+<tbody>{% for d in by_doctor %}<tr><th>{{ d.doctor__name }}, {{ d.doctor__specialty }}</th><td>{{ d.online }}</td><td>{{ d.walk_in }}</td><td>{{ d.total }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th>Total</th><td>{{ closed.online }}</td><td>{{ closed.walk_in }}</td><td><strong>{{ closed.total }}</strong></td></tr></tfoot></table></div>
+{% if day == today %}<h2 class="gap">Patients right now</h2>
+<table class="money"><tbody>{% for label, count in stages %}<tr><th>{{ label }}</th><td>{{ count }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

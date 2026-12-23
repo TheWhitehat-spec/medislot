@@ -1,0 +1,2 @@
+{# Give it `patient`. "Not asked" never looks like "no allergies". #}
+<p class="allergies {% if patient.allergies %}has{% elif patient.allergies_checked_at %}none{% else %}unasked{% endif %}">{{ patient.allergy_note }}</p>

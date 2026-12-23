@@ -1,0 +1,7 @@
+<div class="medicine three">
+  {% for h in f.hidden_fields %}{{ h }}{% endfor %}
+  {% for e in f.non_field_errors %}<p class="error">{{ e }}</p>{% endfor %}
+  {% include 'clinic/_field.html' with field=f.test_type %}
+  {% include 'clinic/_field.html' with field=f.other %}
+  {% include 'clinic/_field.html' with field=f.instructions %}
+</div>

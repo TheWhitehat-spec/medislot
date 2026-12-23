@@ -1,0 +1,34 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Bills{% endblock %}
+{% block content %}
+<h1>Bills</h1>
+{% if due or lab_due %}
+<section class="attention"><h2>To pay</h2>
+  {% for v in due %}
+  <div class="bill">
+    <div><strong>{{ v.doctor.name }}, {{ v.doctor.specialty }}</strong><br>{{ v.date|date:"l j F" }}{% if v.start_time %}, {{ v.start_time|date:"g:i A" }}{% endif %}
+      {% if v.hold_expires_at %}<br><small>Slot held until {{ v.hold_expires_at|date:"g:i A" }}</small>{% endif %}</div>
+    <strong class="amount">₹{{ FEE }}</strong>
+    {% if v.kind == 'online' %}<a class="button primary" href="{% url 'start_payment' v.pk %}">Pay now</a>{% else %}<span>Pay at reception</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% for bill in lab_due %}
+  <div class="bill">
+    <div><strong>Lab tests ({{ bill.tests|length }})</strong><br>{{ bill.visit.doctor.name }}, visit on {{ bill.visit.date|date:"j M Y" }}</div>
+    <strong class="amount">₹{{ bill.total }}</strong>
+    <a class="button primary" href="{% url 'start_bill_payment' bill.visit.pk 'lab' %}">Pay now</a>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% if paid %}<h2>Paid</h2><p class="muted">Open a receipt to see or download it. For a paper copy, ask at the counter where you paid.</p>{% endif %}
+{% for p in paid %}
+<article class="bill">
+  <div><strong>{% if p.purpose == 'lab' %}Lab tests ({{ p.lab_tests.all|length }}), {{ p.appointment.doctor.name }}{% elif p.purpose == 'pharmacy' %}Medicines, {{ p.appointment.doctor.name }}{% else %}{{ p.appointment.doctor.name }}, {{ p.appointment.doctor.specialty }}{% endif %}</strong><br>
+    {% if p.appointment.status == 'needs_slot' %}Reception will give you a new time{% else %}Visit on {{ p.appointment.date|date:"j M Y" }}{% if p.appointment.start_time %}, {{ p.appointment.start_time|date:"g:i A" }}{% endif %}{% endif %}<br>
+    <small>Receipt {{ p.receipt_no }}, paid {{ p.paid_at|date:"j M Y, g:i A" }}, {{ p.get_method_display }}{% if p.gateway_payment_id %}<br>Razorpay payment ID {{ p.gateway_payment_id }}{% endif %}</small></div>
+  <strong class="amount">₹{{ p.amount }}</strong>
+  <a class="button" href="{% url 'receipt' p.pk %}">Receipt</a>
+</article>
+{% empty %}{% if not due and not lab_due %}<p>You have no bills yet. They appear here after you book.</p>{% endif %}{% endfor %}
+{% endblock %}

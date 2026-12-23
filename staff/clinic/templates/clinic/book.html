@@ -1,0 +1,27 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Book an appointment{% endblock %}
+{% block content %}
+<h1>Book an appointment</h1>
+{% if not days %}<p class="notice">The clinic is closed on Sundays. Booking for the new week opens on Monday.</p>
+{% else %}
+<form method="post" id="booking" data-slots="{% url 'slots' %}" data-start="{{ form.start.value|default:'' }}">{% csrf_token %}
+  <fieldset><legend>Doctor</legend>
+    <div class="choices">{% for d in doctors %}<label class="choice"><input type="radio" name="doctor" value="{{ d.pk }}" required {% if form.doctor.value == d.pk|stringformat:"s" %}checked{% endif %}><span><strong>{{ d.specialty }}</strong>{{ d.name }}</span></label>{% endfor %}</div>
+    {% for e in form.doctor.errors %}<p class="error">{{ e }}</p>{% endfor %}
+  </fieldset>
+  {% include 'clinic/_field.html' with field=form.reason %}
+  <fieldset><legend>Day</legend>
+    <div class="choices days">{% for day in days %}<label class="choice"><input type="radio" name="date" value="{{ day|date:'Y-m-d' }}" required {% if form.date.value == day|date:'Y-m-d' %}checked{% endif %}><span>{{ day|date:"D" }}<strong>{{ day|date:"j" }}</strong>{{ day|date:"M" }}</span></label>{% endfor %}</div>
+    {% for e in form.date.errors %}<p class="error">{{ e }}</p>{% endfor %}
+  </fieldset>
+  <fieldset><legend>Time</legend>
+    <p class="muted" id="slot-hint" role="status">Choose a doctor and a day to see free times.</p>
+    <div class="choices times" id="slots"></div>
+    {% for e in form.start.errors %}<p class="error" role="alert">{{ e }}</p>{% endfor %}
+  </fieldset>
+  <p><strong>₹{{ FEE }} advance, non-refundable.</strong> Please make sure you can attend. We hold your slot for {{ hold_minutes }} minutes while you pay.</p>
+  <button class="primary">Continue to payment</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/book.js' %}"></script>{% endblock %}

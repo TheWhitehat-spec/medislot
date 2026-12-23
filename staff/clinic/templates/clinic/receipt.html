@@ -1,0 +1,13 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Payment receipt{% endblock %}{% block width %}narrow{% endblock %}
+{% block content %}
+<h1 class="no-print">Payment receipt</h1>
+<img id="receipt" class="receipt" alt="Receipt for {{ receipt.amount }}. {% for label, value in receipt.rows %}{{ label }}: {{ value }}. {% endfor %}">
+<div class="actions no-print">
+  <a class="button primary" id="download" download="{{ receipt.filename }}">Download image</a>
+  <button onclick="window.print()">Print</button>
+  <a href="{{ back }}">Back</a>
+</div>
+{{ receipt|json_script:"receipt-data" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/receipt.js' %}"></script>{% endblock %}
