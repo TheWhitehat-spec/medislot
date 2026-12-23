@@ -1,5 +1,4 @@
-// Medimo's database tables. Some belong to an earlier version that also had staff pages; the staff side is
-// now a separate Django app, so Medimo leaves those tables empty.
+// Medimo's database tables. The staff side keeps its own, in staff/.
 
 generator client {
   provider = "prisma-client"
@@ -47,59 +46,24 @@ enum Sex {
   UNDISCLOSED
 }
 
-enum IdDocumentType {
-  AADHAAR
-  PASSPORT
-  DRIVING_LICENCE
-  VOTER_ID
-  PAN
-  OTHER
-}
-
-enum ApprovalStatus {
-  REQUESTED
-  APPROVED
-  REJECTED
-  EXECUTED
-  CANCELLED
-}
-
-enum AlertSeverity {
-  LOW
-  MEDIUM
-  HIGH
-  CRITICAL
-}
-
 model User {
-  id                        String     @id @default(uuid(7)) @db.Uuid
-  email                     String     @unique @db.Citext
-  emailVerifiedAt           DateTime?  @db.Timestamptz(3)
-  passwordHash              String?
+  id                    String     @id @default(uuid(7)) @db.Uuid
+  email                 String     @unique @db.Citext
+  emailVerifiedAt       DateTime?  @db.Timestamptz(3)
+  passwordHash          String?
   /// Set while the password is a temporary one emailed by Medimo; null once the patient chose their own.
-  tempPasswordExpiresAt     DateTime?  @db.Timestamptz(3)
-  role                      Role
-  status                    UserStatus @default(ACTIVE)
-  totpSecretEnc             String?
-  totpEnabled               Boolean    @default(false)
-  totpLastUsedStep          BigInt?
-  pinHash                   String?
-  pinFailedCount            Int        @default(0)
-  pinLockedAt               DateTime?  @db.Timestamptz(3)
-  onlineBookingBlockedUntil DateTime?  @db.Timestamptz(3)
-  createdByUserId           String?    @db.Uuid
-  setupCompletedAt          DateTime?  @db.Timestamptz(3)
-  mfaResetByUserId          String?    @db.Uuid
-  mfaResetAt                DateTime?  @db.Timestamptz(3)
-  lastLoginAt               DateTime?  @db.Timestamptz(3)
-  createdAt                 DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt                 DateTime   @updatedAt @db.Timestamptz(3)
+  tempPasswordExpiresAt DateTime?  @db.Timestamptz(3)
+  role                  Role
+  status                UserStatus @default(ACTIVE)
+  createdByUserId       String?    @db.Uuid
+  setupCompletedAt      DateTime?  @db.Timestamptz(3)
+  lastLoginAt           DateTime?  @db.Timestamptz(3)
+  createdAt             DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime   @updatedAt @db.Timestamptz(3)
 
   sessions       Session[]
-  recoveryCodes  RecoveryCode[]
   authTokens     AuthToken[]
   patientProfile PatientProfile?
-  staffProfile   StaffProfile?
   doctorProfile  DoctorProfile?
   patientIntake  PatientIntake?
   slotHold       SlotHold?
@@ -108,18 +72,18 @@ model User {
 }
 
 model PatientProfile {
-  id              String    @id @default(uuid(7)) @db.Uuid
-  userId          String?   @unique @db.Uuid
-  user            User?     @relation(fields: [userId], references: [id])
-  mrn             String    @unique
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String?  @unique @db.Uuid
+  user            User?    @relation(fields: [userId], references: [id])
+  mrn             String   @unique
   fullName        String
-  dob             DateTime  @db.Date
+  dob             DateTime @db.Date
   sex             Sex
   phone           String
-  email           String?   @db.Citext
-  createdByUserId String?   @db.Uuid
-  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  email           String?  @db.Citext
+  createdByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
 
   consents ConsentRecord[]
   visits   Visit[]
@@ -142,29 +106,6 @@ model ConsentRecord {
   @@map("consent_record")
 }
 
-model StaffProfile {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  userId      String   @unique @db.Uuid
-  user        User     @relation(fields: [userId], references: [id])
-  displayName String
-  phone       String?
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
-
-  @@map("staff_profile")
-}
-
-model RecoveryCode {
-  id       String    @id @default(uuid(7)) @db.Uuid
-  userId   String    @db.Uuid
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  codeHash String    @unique
-  usedAt   DateTime? @db.Timestamptz(3)
-
-  @@index([userId])
-  @@map("recovery_code")
-}
-
 model Session {
   id                String       @id @default(uuid(7)) @db.Uuid
   tokenHash         String       @unique
@@ -175,36 +116,13 @@ model Session {
   createdAt         DateTime     @default(now()) @db.Timestamptz(3)
   lastSeenAt        DateTime     @default(now()) @db.Timestamptz(3)
   absoluteExpiresAt DateTime     @db.Timestamptz(3)
-  mfaVerifiedAt     DateTime?    @db.Timestamptz(3)
-  clinicalReauthAt  DateTime?    @db.Timestamptz(3)
-  /// Last time the password was re-verified in this session (patient MFA enrolment needs <= 5 min).
-  passwordVerifiedAt DateTime?   @db.Timestamptz(3)
-  /// Second-factor attempts in this MFA_PENDING/enrolment session.
-  mfaAttempts       Int          @default(0)
   ip                String?
   userAgent         String?
   revokedAt         DateTime?    @db.Timestamptz(3)
   revokeReason      String?
 
-  stepUpGrants StepUpGrant[]
-
   @@index([userId])
   @@map("session")
-}
-
-model StepUpGrant {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  sessionId  String    @db.Uuid
-  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  action     String
-  resourceId String
-  method     String // PIN | TOTP
-  expiresAt  DateTime  @db.Timestamptz(3)
-  usedAt     DateTime? @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
-
-  @@index([sessionId])
-  @@map("step_up_grant")
 }
 
 model AuthToken {
@@ -221,12 +139,11 @@ model AuthToken {
   @@map("auth_token")
 }
 
-/// Fixed-window counters (rate limits, per-user MFA failure cooldowns, per-address email caps).
+/// Fixed-window counters (rate limits, per-address email caps).
 model RateLimitBucket {
-  key          String    @id
-  windowStart  DateTime  @db.Timestamptz(3)
-  count        Int
-  blockedUntil DateTime? @db.Timestamptz(3)
+  key         String   @id
+  windowStart DateTime @db.Timestamptz(3)
+  count       Int
 
   @@map("rate_limit_bucket")
 }
@@ -261,75 +178,12 @@ model AuditLog {
   @@map("audit_log")
 }
 
-model Alert {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  type           String
-  severity       AlertSeverity
-  actorUserId    String?       @db.Uuid
-  subjectUserId  String?       @db.Uuid
-  details        Json          @default("{}")
-  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
-  acknowledgedBy String?       @db.Uuid
-  acknowledgedAt DateTime?     @db.Timestamptz(3)
-
-  @@index([createdAt])
-  @@map("alert")
-}
-
 /// Gap-free counters (patient IDs and receipts).
 model Counter {
   key       String @id
   nextValue BigInt
 
   @@map("counter")
-}
-
-/// Patient 2-step resets performed at the front desk.
-/// ID TYPE ONLY — there is deliberately no ID-number column anywhere.
-model PatientMfaReset {
-  id                String         @id @default(uuid(7)) @db.Uuid
-  patientUserId     String         @db.Uuid
-  performedByUserId String         @db.Uuid
-  idType            IdDocumentType
-  reasonCode        String
-  note              String?
-  approvalRequestId String?        @unique @db.Uuid
-  at                DateTime       @default(now()) @db.Timestamptz(3)
-
-  @@index([patientUserId, at])
-  @@index([performedByUserId, at])
-  @@map("patient_mfa_reset")
-}
-
-/// Generic two-person approval queue (requester != approver, approver = ADMIN with fresh TOTP).
-model ApprovalRequest {
-  id                String         @id @default(uuid(7)) @db.Uuid
-  type              String
-  status            ApprovalStatus @default(REQUESTED)
-  subjectUserId     String?        @db.Uuid
-  requestedByUserId String         @db.Uuid
-  approvedByUserId  String?        @db.Uuid
-  payload           Json           @default("{}")
-  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
-  decidedAt         DateTime?      @db.Timestamptz(3)
-  version           Int            @default(0)
-
-  @@index([status, createdAt])
-  @@map("approval_request")
-}
-
-/// In-app notifications (no clinical detail in title/body).
-model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @db.Uuid
-  type      String
-  title     String
-  body      String
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  readAt    DateTime? @db.Timestamptz(3)
-
-  @@index([userId, createdAt])
-  @@map("notification")
 }
 
 // ============================================================================ care and billing
@@ -357,14 +211,6 @@ enum ServiceCategory {
   PROCEDURE
   SURGERY
   ADMIN
-}
-
-enum OrderStatus {
-  ORDERED
-  RESULTED
-  DECLINED
-  NOT_PERFORMED
-  COMPLETED
 }
 
 enum BillStatus {
@@ -426,75 +272,17 @@ model Visit {
   status            VisitStatus
   version           Int            @default(0)
   holdExpiresAt     DateTime?      @db.Timestamptz(3)
-  /// Set on VITALS_DONE -> WITH_DOCTOR, never cleared.
-  seenAt            DateTime?      @db.Timestamptz(3)
   reasonForVisitEnc String?
-  checkedInAt       DateTime?      @db.Timestamptz(3)
-  cancelledReason   String?
-  cancelledBy       String?
   createdByUserId   String         @db.Uuid
   createdAt         DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
 
-  vitals       Vitals[]
-  clinicalNote ClinicalNote?
-  prescription Prescription?
-  testOrders   TestOrder[]
-  referrals    Referral[]
-  bill         Bill?
+  bill Bill?
 
   @@index([patientId, slotStart])
   @@index([doctorId, slotStart])
   @@index([status, slotStart])
   @@map("visit")
-}
-
-model Vitals {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  visitId          String   @db.Uuid
-  visit            Visit    @relation(fields: [visitId], references: [id])
-  recordedByUserId String   @db.Uuid
-  systolic         Int
-  diastolic        Int
-  pulse            Int
-  spo2             Int
-  temperatureC     Decimal? @db.Decimal(4, 1)
-  weightKg         Decimal? @db.Decimal(5, 1)
-  createdAt        DateTime @default(now()) @db.Timestamptz(3)
-
-  @@index([visitId])
-  @@map("vitals")
-}
-
-model ClinicalNote {
-  id                String    @id @default(uuid(7)) @db.Uuid
-  visitId           String    @unique @db.Uuid
-  visit             Visit     @relation(fields: [visitId], references: [id])
-  doctorId          String    @db.Uuid
-  chiefComplaintEnc String?
-  examinationEnc    String?
-  diagnosisEnc      String?
-  /// Doctor-only. Never shown to the patient.
-  internalNotesEnc  String?
-  /// Patient-visible visit summary.
-  patientSummaryEnc String?
-  signedAt          DateTime? @db.Timestamptz(3)
-  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
-
-  @@map("clinical_note")
-}
-
-model Prescription {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  visitId   String    @unique @db.Uuid
-  visit     Visit     @relation(fields: [visitId], references: [id])
-  items     Json      @default("[]")
-  signedAt  DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
-
-  @@map("prescription")
 }
 
 model ServiceCatalog {
@@ -511,35 +299,6 @@ model ServiceCatalog {
   @@map("service_catalog")
 }
 
-model TestOrder {
-  id                String      @id @default(uuid(7)) @db.Uuid
-  visitId           String      @db.Uuid
-  visit             Visit       @relation(fields: [visitId], references: [id])
-  serviceId         String      @db.Uuid
-  orderedByDoctorId String      @db.Uuid
-  status            OrderStatus @default(ORDERED)
-  resultTextEnc     String?
-  resultedAt        DateTime?   @db.Timestamptz(3)
-  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
-
-  @@index([visitId])
-  @@map("test_order")
-}
-
-model Referral {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  visitId     String   @db.Uuid
-  visit       Visit    @relation(fields: [visitId], references: [id])
-  toSpecialty String
-  toFacility  String?
-  reasonEnc   String?
-  urgency     String   @default("ROUTINE")
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
-
-  @@index([visitId])
-  @@map("referral")
-}
-
 model Bill {
   id            String     @id @default(uuid(7)) @db.Uuid
   visitId       String     @unique @db.Uuid
@@ -548,9 +307,7 @@ model Bill {
   status        BillStatus @default(OPEN)
   version       Int        @default(0)
   subtotalMinor Int        @default(0)
-  discountMinor Int        @default(0)
   paidMinor     Int        @default(0)
-  refundedMinor Int        @default(0)
   currency      String     @default("INR")
   createdAt     DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
@@ -580,37 +337,19 @@ model BillItem {
 }
 
 model Payment {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  billId           String        @db.Uuid
-  bill             Bill          @relation(fields: [billId], references: [id])
-  method           PaymentMethod
-  amountMinor      Int
-  receiptNo        String        @unique
-  recordedByUserId String?       @db.Uuid
-  terminalTxnRef   String?
-  approvalCode     String?
-  cardLast4        String?
+  id          String        @id @default(uuid(7)) @db.Uuid
+  billId      String        @db.Uuid
+  bill        Bill          @relation(fields: [billId], references: [id])
+  method      PaymentMethod
+  amountMinor Int
+  receiptNo   String        @unique
   /// The online intent this payment settled (one payment per intent).
-  intentId         String?       @unique @db.Uuid
-  status           PaymentStatus @default(COMPLETED)
-  receivedAt       DateTime      @default(now()) @db.Timestamptz(3)
+  intentId    String?       @unique @db.Uuid
+  status      PaymentStatus @default(COMPLETED)
+  receivedAt  DateTime      @default(now()) @db.Timestamptz(3)
 
   @@index([billId])
   @@map("payment")
-}
-
-/// Admin break-glass access to a record: reason required, 30 min, audited + alerted.
-model BreakGlassGrant {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  adminId    String   @db.Uuid
-  patientId  String   @db.Uuid
-  reasonCode String
-  reason     String
-  expiresAt  DateTime @db.Timestamptz(3)
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
-
-  @@index([adminId, patientId, expiresAt])
-  @@map("break_glass_grant")
 }
 
 // ============================================================================ v2: Medimo + online booking fee
@@ -664,19 +403,19 @@ enum PaymentPurpose {
 }
 
 model PaymentIntent {
-  id             String              @id @default(uuid(7)) @db.Uuid
-  billId         String              @db.Uuid
-  bill           Bill                @relation(fields: [billId], references: [id])
-  patientUserId  String              @db.Uuid
-  purpose        PaymentPurpose
-  provider       String
-  amountMinor    Int
-  currency       String              @default("INR")
-  status         PaymentIntentStatus @default(CREATED)
-  providerRef    String              @unique
-  expiresAt      DateTime            @db.Timestamptz(3)
-  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  id            String              @id @default(uuid(7)) @db.Uuid
+  billId        String              @db.Uuid
+  bill          Bill                @relation(fields: [billId], references: [id])
+  patientUserId String              @db.Uuid
+  purpose       PaymentPurpose
+  provider      String
+  amountMinor   Int
+  currency      String              @default("INR")
+  status        PaymentIntentStatus @default(CREATED)
+  providerRef   String              @unique
+  expiresAt     DateTime            @db.Timestamptz(3)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
 
   @@index([billId])
   @@map("payment_intent")

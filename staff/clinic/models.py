@@ -170,7 +170,6 @@ class Appointment(models.Model):
         LAB = 'lab', 'At the lab'
         COMPLETED = 'completed', 'Closed'
         NEEDS_SLOT = 'needs_slot', 'Paid, needs new slot'
-        EXPIRED = 'expired', 'Not paid in time'
         CANCELLED = 'cancelled', 'Cancelled'
 
     OCCUPYING = [Status.PENDING, Status.CONFIRMED, Status.WAITING, Status.DOCTOR, Status.LAB, Status.COMPLETED]
@@ -184,7 +183,6 @@ class Appointment(models.Model):
     date = models.DateField()
     start_time = models.TimeField(null=True, blank=True)  # empty for walk-ins
     created_at = models.DateTimeField(auto_now_add=True)
-    hold_expires_at = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField(null=True, blank=True)
     serial = models.PositiveIntegerField(null=True, blank=True)  # set on joining the waiting room
     closed_at = models.DateTimeField(null=True, blank=True)

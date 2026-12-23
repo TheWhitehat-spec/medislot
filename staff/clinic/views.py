@@ -91,7 +91,7 @@ def home(request):
 
 @patient_required
 def my_visits(request, patient):
-    visits = patient.appointments.exclude(status__in=[S.EXPIRED, S.CANCELLED]).select_related(
+    visits = patient.appointments.exclude(status=S.CANCELLED).select_related(
         'doctor', 'pharmacy_order').prefetch_related('lab_tests')
     return render(request, 'clinic/my_visits.html', {
         'patient': patient, 'visits': [(v, next_steps(v)) for v in visits]})
@@ -386,7 +386,7 @@ def patient_detail(request, uid):
         booking.create_walk_in(patient, form.cleaned_data['doctor'], form.cleaned_data['reason'])
         messages.success(request, 'Visit added. Take the payment to add them to the queue.')
         return redirect('patient', uid)
-    visits = patient.appointments.exclude(status__in=[S.EXPIRED, S.CANCELLED]).select_related(
+    visits = patient.appointments.exclude(status=S.CANCELLED).select_related(
         'doctor', 'vitals').prefetch_related('payments')
     return render(request, 'clinic/patient.html', {
         'patient': patient, 'visits': visits, 'form': form, 'today': timezone.localdate(),
