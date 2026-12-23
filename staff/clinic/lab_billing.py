@@ -70,20 +70,19 @@ def take_cash(appointment, expected_total, received_by):
 
 
 def _untouched(tests):
-    """IDs of those `tests` that are not paid for, being paid for, reported or printed."""
+    """Those `tests` that are not paid for, being paid for, reported or printed."""
     tests = tests.filter(payment=None, result_at=None, printed_at=None)
     paying = Payment.objects.filter(
         purpose=Payment.Purpose.LAB, status=Payment.Status.CREATED, created_at__gt=timezone.now() - PAYING_WINDOW)
-    return list(tests.exclude(orders__in=paying).values_list('pk', flat=True))
+    return tests.exclude(orders__in=paying)
 
 
 def cancel(tests):
     """Delete those of `tests` that nobody has acted on. Returns how many."""
-    ids = _untouched(tests)
-    LabTest.objects.filter(pk__in=ids, payment=None).delete()
-    return len(ids)
+    _, deleted = _untouched(tests).delete()
+    return deleted.get(LabTest._meta.label, 0)  # leaves out their links to unfinished payments
 
 
 def decline(tests):
     """The patient will not do these here. The doctor decides again: outside lab, or cancel."""
-    return LabTest.objects.filter(pk__in=_untouched(tests), payment=None).update(place='')
+    return _untouched(tests).update(place='')

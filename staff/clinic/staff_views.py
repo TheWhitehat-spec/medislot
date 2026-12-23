@@ -293,15 +293,13 @@ def lab_file(request, pk):
 def _lab_action(request, visit):
     """Returns True when the file has left the lab."""
     action, name = request.POST.get('action'), visit.patient.name
+    if action in ('cash', 'decline') and payments.already_paid(visit, Purpose.LAB):
+        messages.warning(request, 'This was already paid through Razorpay. Do not take cash. You can do the tests now.')
+        return False
     if action == 'cash':
-        if payments.already_paid(visit, Purpose.LAB):
-            messages.warning(request, 'This was already paid through Razorpay. Do not take cash.')
-            return False
         lab_billing.take_cash(visit, request.POST.get('total', ''), request.user)
         messages.success(request, 'Cash recorded. You can do the tests now.')
     elif action == 'decline':
-        if payments.already_paid(visit, Purpose.LAB):
-            raise BookingError('This was already paid through Razorpay, so it cannot be declined here.')
         flow.decline_lab(visit)
         messages.success(request, f'Tests returned to the doctor. Ask {name} to go back to the doctor.')
         return visit.status != S.LAB
