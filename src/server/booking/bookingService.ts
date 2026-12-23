@@ -16,7 +16,7 @@ import { staffBusy } from '../staff/client';
 
 // Online booking. A time can be kept in two ways:
 //   SlotHold (30 min): Medimo keeps it while a new patient opens the email and signs in;
-//   Visit PENDING_PAYMENT (10 min): the patient is at the checkout.
+//   Visit PENDING_PAYMENT (10 min, or what is left of Medimo's hold if longer): the patient is at the checkout.
 // Both block the time for everyone else and share the unpaid cap.
 export const BOOKING_FORM = 'book';
 const HOLD_MINUTES = 10;
@@ -219,10 +219,12 @@ async function placeVisit(ctx: SessionContext, input: { doctorId: string; slotSt
       const problem = await slotProblem(tx, w, userId);
       if (problem) return { ok: false, code: problem };
       // From here the visit keeps the time, so Medimo's hold (this one or another) has done its job.
+      // If it was for this same time, the patient was already told when it ends: never end sooner.
+      const held = await tx.slotHold.findFirst({ where: { userId, doctorId, slotStart: slot.start }, select: { expiresAt: true } });
       await tx.slotHold.deleteMany({ where: { userId } });
 
       const visitId = randomUUID();
-      const expiresAt = new Date(Date.now() + HOLD_MINUTES * 60_000);
+      const expiresAt = new Date(Math.max(Date.now() + HOLD_MINUTES * 60_000, held?.expiresAt.getTime() ?? 0));
       await tx.visit.create({
         data: {
           id: visitId,

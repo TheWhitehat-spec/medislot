@@ -43,7 +43,7 @@ async function syncStaff(patientId?: string): Promise<Map<string, Progress>> {
       reasonForVisitEnc: true,
       doctor: { select: { displayName: true, specialty: true } },
       patient: { select: { mrn: true, fullName: true, dob: true, phone: true } },
-      bill: { select: { payments: { where: { intentId: { not: null } }, select: { intentId: true, amountMinor: true, receivedAt: true }, take: 1 } } },
+      bill: { select: { payments: { where: { intentId: { not: null } }, select: { intentId: true, amountMinor: true, receiptNo: true, receivedAt: true }, take: 1 } } },
     },
   });
   if (!visits.length) return progress;
@@ -65,7 +65,7 @@ async function syncStaff(patientId?: string): Promise<Map<string, Progress>> {
       reason: v.reasonForVisitEnc ? decryptField(v.reasonForVisitEnc, { table: 'visit', column: 'reasonForVisitEnc', rowId: v.id }) : '',
       doctor: { name: v.doctor.displayName, specialty: v.doctor.specialty },
       patient: { id: v.patient.mrn, name: v.patient.fullName, dob: v.patient.dob.toISOString().slice(0, 10), phone: v.patient.phone },
-      payment: { amount: Math.round(paid.amountMinor / 100), order_id: orderOf.get(paid.intentId) ?? null, payment_id: paymentOf.get(paid.intentId) ?? '', paid_at: paid.receivedAt.toISOString() },
+      payment: { amount: Math.round(paid.amountMinor / 100), receipt: paid.receiptNo, order_id: orderOf.get(paid.intentId) ?? null, payment_id: paymentOf.get(paid.intentId) ?? '', paid_at: paid.receivedAt.toISOString() },
     };
   });
   if (!sent.length) return progress;
