@@ -1,0 +1,30 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Payment{% endblock %}{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>{% if at_desk %}Take {{ payment.get_method_display|cut:'Razorpay ' }} payment{% else %}{% if lines is not None %}Pay for {{ payment.get_purpose_display|lower }}{% else %}Pay to confirm{% endif %}{% endif %}</h1>
+<dl class="summary">
+  <dt>Patient</dt><dd>{{ appointment.patient.name }} ({{ appointment.patient.uid }})</dd>
+  {% if lines is not None %}<dt>{{ payment.get_purpose_display }}</dt><dd>{% for name, price in lines %}{{ name }}: {{ price }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>
+  <dt>Total</dt><dd>₹{{ payment.amount }}</dd>{% else %}
+  <dt>Doctor</dt><dd>{{ appointment.doctor.name }}, {{ appointment.doctor.specialty }}</dd>
+  <dt>When</dt><dd>{{ appointment.date|date:"l j F" }}{% if appointment.start_time %}, {{ appointment.start_time|date:"g:i A" }}{% endif %}</dd>
+  <dt>Fee</dt><dd>₹{{ payment.amount }}{% if not at_desk %}, non-refundable{% endif %}</dd>{% endif %}
+</dl>
+{% if seconds_left is not None %}<p id="countdown" data-seconds="{{ seconds_left }}"></p>{% endif %}
+{% if simulated %}
+<div class="notice"><strong>Simulated payment.</strong> No Razorpay keys are set, so no money moves.</div>
+<form method="post" action="{% url 'simulate_payment' payment.pk %}" class="actions">{% csrf_token %}
+  <button class="primary" name="outcome" value="success">Simulate success</button>
+  <button name="outcome" value="fail">Simulate bad signature</button>
+</form>
+{% else %}
+<button class="primary" id="pay">{% if at_desk %}{% if payment.method == 'card' %}Open card payment{% else %}Show UPI QR code{% endif %}{% else %}Pay ₹{{ payment.amount }}{% endif %}</button>
+<p class="error" id="pay-error" role="alert"></p>
+<form method="post" action="{% url 'check_payment' payment.pk %}">{% csrf_token %}
+  <p class="muted">Already paid, but still seeing this page? <button class="link">Check payment status</button></p>
+</form>
+{{ checkout|json_script:"checkout" }}
+{% endif %}
+<p class="after"><a href="{{ back }}">Back without paying</a></p>
+{% endblock %}
+{% block scripts %}{% if not simulated %}<script src="https://checkout.razorpay.com/v1/checkout.js"></script>{% endif %}<script src="{% static 'clinic/pay.js' %}"></script>{% endblock %}

@@ -1,0 +1,41 @@
+{% extends 'clinic/base.html' %}
+{% block title %}{{ patient.uid }} {{ patient.name }}{% endblock %}
+{% block content %}
+<div class="split">
+<div>
+  <h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}</h1>
+  <p>Age {{ patient.age }}, born {{ patient.dob|date:"j M Y" }}, {{ patient.phone }}</p>
+  {% for v in visits %}
+  <article class="visit">
+    <header><h2>{{ v.doctor.name }}, {{ v.doctor.specialty }}</h2><span class="tag {{ v.status }}">{{ v.get_status_display }}</span></header>
+    <p class="when">{{ v.date|date:"l j F Y" }}{% if v.start_time %}, {{ v.start_time|date:"g:i A" }}{% endif %} ({{ v.get_kind_display }}){% if v.token %}, serial number <strong>{{ v.token }}</strong>{% endif %}</p>
+    <p class="reason">{{ v.reason }}</p>
+    {% for p in v.payments.all %}{% if p.status == 'paid' %}<p class="muted">{{ p.get_purpose_display }}: paid ₹{{ p.amount }}, {{ p.get_method_display }}, receipt {{ p.pk }}{% if p.gateway_payment_id %}, {{ p.gateway_payment_id }}{% endif %}. {% if p.purpose == 'consult' %}<a href="{% url 'receipt' p.pk %}">Receipt</a>{% endif %}</p>{% endif %}{% endfor %}
+    <div class="actions">
+    {% if v.status == 'confirmed' and v.date == today %}<form method="post" action="{% url 'visit_action' v.pk 'send-to-nurse' %}">{% csrf_token %}<button class="primary">Send to nurse</button></form>{% endif %}
+    {% if v.status == 'waiting' and not v.vitals %}<form method="post" action="{% url 'visit_action' v.pk 'back-to-reception' %}">{% csrf_token %}<button>Move back to reception</button></form>{% endif %}
+    {% if v.status == 'pending' and v.kind == 'walk_in' %}
+      <form method="post" action="{% url 'visit_action' v.pk 'cash' %}">{% csrf_token %}<button class="primary">Received ₹{{ FEE }} cash</button></form>
+      <a class="button" href="{% url 'start_payment' v.pk %}?method=upi">UPI payment</a>
+      <a class="button" href="{% url 'start_payment' v.pk %}?method=card">Card payment</a>
+      <form method="post" action="{% url 'visit_action' v.pk 'cancel' %}">{% csrf_token %}<button class="link">Cancel visit</button></form>{% endif %}
+    {% if v.status == 'needs_slot' %}<form method="post" class="actions" action="{% url 'visit_action' v.pk 'reschedule' %}">{% csrf_token %}
+      <select name="date" aria-label="New day">{% for d in days %}<option value="{{ d|date:'Y-m-d' }}">{{ d|date:"D j M" }}</option>{% endfor %}</select>
+      <select name="start" aria-label="New time">{% for t in times %}<option value="{{ t|date:'H:i' }}">{{ t|date:"g:i A" }}</option>{% endfor %}</select>
+      <button class="primary">Give new slot</button></form>{% endif %}
+    </div>
+  </article>
+  {% empty %}<p>No visits yet.</p>{% endfor %}
+</div>
+<aside>
+  <a class="button wide" href="{% url 'patient_card' patient.uid %}">Print patient card</a>
+  <a class="button wide" href="{% url 'patient_record' patient.uid %}">Medical record (Word)</a>
+  <h2>Add a walk-in visit</h2>
+  <form method="post">{% csrf_token %}
+    {% include 'clinic/_field.html' with field=form.doctor %}
+    {% include 'clinic/_field.html' with field=form.reason %}
+    <button class="wide">Add visit</button>
+  </form>
+</aside>
+</div>
+{% endblock %}

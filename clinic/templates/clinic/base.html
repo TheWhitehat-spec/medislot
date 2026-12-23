@@ -1,0 +1,43 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{% static 'clinic/icon.svg' %}" type="image/svg+xml">
+<title>{% block title %}{% endblock %} | {{ CLINIC_NAME }}</title>
+<link rel="stylesheet" href="{% static 'clinic/style.css' %}">
+</head>
+<body class="{% block page %}{% endblock %}">
+<header class="top">
+  <a class="brand" href="{% if user.is_authenticated %}{% url 'start' %}{% else %}{% url 'home' %}{% endif %}"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6Z"/></svg>{{ CLINIC_NAME }}</a>
+  <nav>
+  {% if user.is_authenticated %}
+    {% if user.role == 'reception' %}
+      <a href="{% url 'reception' %}">Today</a><a href="{% url 'walk_in' %}">New walk-in</a>
+    {% elif user.role == 'nurse' %}
+      <a href="{% url 'nurse_room' %}">Patients</a><a href="{% url 'outside_tests' %}">Lab test lists</a>
+    {% elif user.role == 'doctor' %}
+      <a href="{% url 'doctor_room' %}">Patients</a>
+    {% elif user.role == 'lab' %}
+      <a href="{% url 'lab_queue' %}">Lab tests</a>
+    {% elif user.role == 'pharmacy' %}
+      <a href="{% url 'pharmacy_queue' %}">Pharmacy</a>
+    {% elif user.role == 'admin' %}
+      <a href="{% url 'overview' %}">Overview</a><a href="{% url 'staff_list' %}">Staff accounts</a><a href="{% url 'admin:clinic_labtesttype_changelist' %}">Lab prices</a><a href="{% url 'admin:index' %}">All records</a>
+    {% elif user.role == 'patient' %}
+      <a href="{% url 'my_visits' %}">My visits</a><a href="{% url 'bills' %}">Bills</a><a href="{% url 'book' %}">Book</a>
+    {% endif %}
+    {% if user.from_medimo %}<a href="{{ MEDIMO_URL }}/patient">Back to my appointments</a>{% else %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}{% if user.role != 'patient' %}<input type="hidden" name="next" value="{% url 'staff_login' %}">{% endif %}<button class="link">Log out</button></form>{% endif %}
+  {% else %}
+    <a href="{% url 'login' %}">Log in</a><a href="{% url 'register' %}">Create account</a>
+  {% endif %}
+  </nav>
+</header>
+<main class="{% block width %}{% endblock %}">
+  {% for m in messages %}<p class="notice {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+{% block footer %}{% endblock %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,21 @@
+{% extends 'clinic/base.html' %}
+{% block title %}{{ patient.uid }} medicines{% endblock %}
+{% block content %}
+<p><a href="{% url 'pharmacy_queue' %}">Back to pharmacy</a></p>
+<h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}</h1>
+{% if total %}<section class="attention"><h2>To pay: ₹{{ total }}</h2>{% include 'clinic/_take_payment.html' %}</section>{% endif %}
+{% if order.payment %}<p class="notice success">Paid ₹{{ order.payment.amount }}, {{ order.payment.get_method_display }}. <a href="{% url 'receipt' order.payment.pk %}">Print receipt</a></p>{% endif %}
+{% if formset %}
+<form method="post" novalidate>{% csrf_token %}{{ formset.management_form }}
+  {% for f in formset %}<div class="medicine sale">{% for h in f.hidden_fields %}{{ h }}{% endfor %}
+    <div><strong>{{ f.instance.medicine }}</strong>, {{ f.instance.dosage }}<br><small>{{ f.instance.frequency }}, {{ f.instance.duration }}</small></div>
+    {% include 'clinic/_field.html' with field=f.quantity %}{% include 'clinic/_field.html' with field=f.unit_price %}</div>{% endfor %}
+  <p class="muted">Enter quantity 0 for a medicine you are not supplying. The total is rounded to the nearest rupee.</p>
+  <button name="action" value="bill"{% if not total %} class="primary"{% endif %}>{% if total %}Update bill{% else %}Calculate bill{% endif %}</button>
+</form>
+<form method="post" class="after">{% csrf_token %}<button class="link" name="action" value="decline">Patient is not buying here</button></form>
+{% else %}
+<table>{% for m in medicines %}<tr><td><strong>{{ m.medicine }}</strong>, {{ m.dosage }}<br><small>{{ m.frequency }}, {{ m.duration }}</small></td><td>{% if m.quantity %}{{ m.quantity }} × ₹{{ m.unit_price }}{% else %}Not supplied{% endif %}</td></tr>{% endfor %}</table>
+{% if order.status == 'paid' %}<form method="post" class="after">{% csrf_token %}<button class="primary" name="action" value="hand-over">Medicines handed over</button></form>
+{% else %}<p class="after">{{ order.get_status_display }}.</p>{% endif %}{% endif %}
+{% endblock %}

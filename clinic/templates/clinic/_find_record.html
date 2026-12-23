@@ -1,0 +1,4 @@
+<form class="search chat" role="search" action="{% url 'find_record' %}">
+  <header>{% include 'clinic/_medimo.html' %}<h2>Medimo</h2></header>
+  <label for="q">Enter the patient ID to see the full medical record</label>
+  <div><input id="q" name="q" maxlength="12" autocomplete="off" value="{{ patient.uid }}" required><button>Open record</button></div></form>

@@ -1,0 +1,32 @@
+# Secrets: only .env.example is shared
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Databases and their backups hold patient records and password hashes
+*.sqlite3
+*.sqlite3-*
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# This computer only
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log
+
+# Kept on this computer, not needed to run or read the code
+/*.pdf
+/document-tools/
+/linkedin-images/
+/screenshots/
+/screenshots-v2/
+/version 1 documents/

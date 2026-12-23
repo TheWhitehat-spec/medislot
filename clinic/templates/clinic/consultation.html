@@ -1,0 +1,60 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}{{ patient.uid }} {{ patient.name }}{% endblock %}{% block width %}full{% endblock %}
+{% block content %}
+<p><a href="{% url 'doctor_room' %}">Back to patients</a></p>
+<h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}</h1>
+<p>Age {{ patient.age }}, serial number {{ visit.token }}, {{ visit.get_kind_display }}{% if visit.start_time %} at {{ visit.start_time|date:"g:i A" }}{% endif %}. {{ visit.get_status_display }}.</p>
+{% include 'clinic/_allergies.html' %}
+<div class="split">
+<div>
+{% if visit.status == 'lab' %}<p class="notice warning">This patient is at the lab. You can close the appointment once the lab sends the reports.</p>{% endif %}
+{% if visit.status == 'completed' %}<div class="notice">Closed {{ visit.closed_at|date:"j M, g:i A" }}.{% if order %} Pharmacy: {{ order.get_status_display|lower }}.{% endif %}
+  {% if closed_today %}<form method="post">{% csrf_token %}<button class="link" name="action" value="reopen">Reopen to make changes</button></form>{% endif %}</div>{% endif %}
+<form method="post" novalidate>{% csrf_token %}<fieldset{% if visit.status == 'completed' %} disabled{% endif %}>
+  <button class="default-action" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
+  <h2>Reason for visit</h2>
+  <p class="reason">{{ visit.reason }}</p>
+  <h2>Vitals</h2>
+  {% if visit.vitals %}<p class="readings">{% for label, value in visit.vitals.readings %}<span>{{ label }} <b>{{ value }}</b></span> {% endfor %}</p>{% else %}<p class="muted">Not recorded yet.</p>{% endif %}
+  {% if invalid %}<p class="notice error" role="alert">Nothing was saved. Fix the fields marked below.</p>{% endif %}
+  {% include 'clinic/_field.html' with field=form.clinical_notes %}
+  {% include 'clinic/_field.html' with field=form.diagnosis %}
+  {% include 'clinic/_field.html' with field=form.treatment %}
+  <h2>Lab tests</h2>
+  {% for t in visit.lab_tests.all %}<div class="lab"><strong>{{ t.name }}</strong>{% if t.offered_here %}, ₹{{ t.price }}{% endif %} <span class="tag {% if t.result_at %}waiting{% else %}pending{% endif %}">{{ t.progress }}</span>
+    {% if t.instructions %}<small>{{ t.instructions }}</small>{% endif %}
+    {% if t.result_at %}<div class="reason">{{ t.result }}</div>{% elif visit.status == 'doctor' and not t.payment_id and not t.printed_at %}<label><input type="checkbox" name="cancel_test" value="{{ t.pk }}"> Cancel this test</label>{% endif %}</div>{% endfor %}
+  {% if new_tests is not None %}{{ new_tests.management_form }}
+  <div id="lab-list">{% for f in new_tests %}{% include 'clinic/_new_test.html' %}{% endfor %}</div>
+  <template id="lab-blank">{% include 'clinic/_new_test.html' with f=new_tests.empty_form %}</template>
+  <p><button type="button" data-add="lab">Add another test</button></p>
+  <div class="actions"><button name="action" value="lab">Send to our lab</button><button name="action" value="print">Print lab tests for outside lab</button></div>
+  <p class="muted after">Our lab: the appointment stays open until the reports come back. Outside lab: the patient collects the list from the staff nurse and you can close the appointment.</p>{% endif %}
+  <h2>Prescription</h2>
+  {% if patient.allergies and visit.status != 'completed' %}<p class="muted">MediSlot checks the allergy list against medicine names, common families and some brand names. It does not know every medicine, so no warning does not mean safe.</p>{% endif %}
+  {% if medicines is None %}{% for m in record.prescriptions.all %}<p>{{ m.medicine }} {{ m.dosage }}, {{ m.frequency }}, {{ m.duration }}</p>{% endfor %}
+  <p class="muted">The pharmacy has this prescription, so it cannot be changed.</p>
+  {% else %}{{ medicines.management_form }}
+  <div id="rx-list">{% for f in medicines %}{% include 'clinic/_medicine.html' %}{% endfor %}</div>
+  <template id="rx-blank">{% include 'clinic/_medicine.html' with f=medicines.empty_form %}</template>
+  <p><button type="button" data-add="rx">Add another medicine</button></p>{% endif %}
+
+  {% include 'clinic/_field.html' with field=form.outcome %}
+  {% include 'clinic/_field.html' with field=form.referral_details %}
+  {% if clashes %}<div class="notice error" role="alert"><strong>Allergy warning.</strong> This patient's list says: {{ patient.allergies }}
+    {% for c in clashes %}<p>{{ c.name }}: {{ c.reason }}</p><label><input type="checkbox" name="allergy_ok" value="{{ c.name }}"> I have checked the allergy and still want to prescribe {{ c.name }}</label>{% endfor %}</div>{% endif %}
+  {% if visit.status != 'completed' %}<div class="actions"><button name="action" value="save">Save notes</button>{% if visit.status == 'doctor' %}<button class="primary" name="action" value="close">Save and close appointment</button>{% endif %}</div>{% endif %}
+</fieldset></form>
+</div>
+<aside>
+  <h2>Past visits</h2>
+  <p><a href="{% url 'doctor_record' patient.uid %}">Open the full medical record</a></p>
+  {% for v in history %}
+  <details class="past" {% if forloop.first %}open{% endif %}><summary>{{ v.date|date:"j M Y" }}, {{ v.doctor.name }}</summary>
+    {% include 'clinic/_visit_details.html' %}
+  </details>
+  {% empty %}<p class="muted">First visit to the clinic.</p>{% endfor %}
+</aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/consultation.js' %}"></script>{% endblock %}

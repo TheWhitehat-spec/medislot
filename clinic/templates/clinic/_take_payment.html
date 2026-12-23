@@ -1,0 +1,5 @@
+<div class="actions">
+  <form method="post">{% csrf_token %}<input type="hidden" name="total" value="{{ total }}"><button class="primary" name="action" value="cash">Received ₹{{ total }} cash</button></form>
+  <a class="button" href="{% url 'start_bill_payment' visit.pk purpose %}?method=upi">UPI payment</a>
+  <a class="button" href="{% url 'start_bill_payment' visit.pk purpose %}?method=card">Card payment</a>
+</div>

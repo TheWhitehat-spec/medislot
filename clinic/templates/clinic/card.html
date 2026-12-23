@@ -1,0 +1,9 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Patient card{% endblock %}{% block width %}narrow{% endblock %}
+{% block content %}
+{% include 'clinic/_card.html' %}
+<div class="actions no-print">
+  <button class="primary" onclick="window.print()">Print card</button>
+  <a class="button" href="{% url 'patient' patient.uid %}">Back to patient</a>
+</div>
+{% endblock %}

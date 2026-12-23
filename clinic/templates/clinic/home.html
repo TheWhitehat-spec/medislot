@@ -1,0 +1,54 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Doctors, lab and pharmacy{% endblock %}{% block page %}home{% endblock %}{% block width %}bleed{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <h1>A doctor, a lab and a pharmacy in one visit</h1>
+    <p>Book a 30-minute appointment online, or just walk in. We are open Monday to Saturday, 9 AM to 5 PM.</p>
+    <div class="actions"><a class="button primary big" href="{% url 'book' %}">Book an appointment</a><a class="button big" href="#visit">How a visit works</a></div>
+  </div>
+  {% include 'clinic/_scene.html' %}
+</section>
+
+<section class="band next" id="doctors" aria-labelledby="next-title">
+  <div class="wrap">
+    <h2 id="next-title">Next free appointments</h2>
+    <div class="next-list">{% for d in doctors %}
+      <article>
+        <h3>{{ d.specialty }}</h3>
+        <p>{{ d.name }}{% if d.sees %}<br>{{ d.sees }}{% endif %}</p>
+        {% if d.next_free %}<p class="when"><strong>{{ d.next_free.1|date:"g:i A" }}</strong> {% if d.next_free.0 == today %}today{% else %}{{ d.next_free.0|date:"l j F" }}{% endif %}</p>
+        <a class="button" href="{% url 'book' %}">Book {{ d.name }}</a>
+        {% else %}<p class="when"><strong>{% if open_days %}Full{% else %}Closed{% endif %}</strong> booking opens again on Monday</p>{% endif %}
+      </article>{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="band" id="visit" aria-labelledby="visit-title">
+  <div class="wrap">
+    <h2 id="visit-title">Your visit, stop by stop</h2>
+    <ol class="route">
+      <li><h3>Reception</h3><p>Show your 5-digit patient ID and get your serial number. Online bookings start with <span class="token">B</span> and walk-ins with <span class="token">W</span></p></li>
+      <li><h3>Staff nurse</h3><p>The nurse calls you, takes your blood pressure, temperature and oxygen level, then guides you to the doctor.</p></li>
+      <li><h3>Doctor</h3><p>The doctor already has your readings and past visits, so you don't start from the beginning.</p></li>
+      <li class="maybe"><h3>Lab, if needed</h3><p>Have tests done here and go back to the doctor with the reports, or take the list to a lab you prefer.</p></li>
+      <li class="maybe"><h3>Pharmacy, if needed</h3><p>Your prescription is there before you are. Show your patient ID, pay and collect your medicines.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band facts" aria-labelledby="facts-title">
+  <div class="wrap">
+    <h2 id="facts-title">Before you come</h2>
+    <dl>
+      <div><dt>Consultation</dt><dd><strong>₹{{ FEE }}</strong>Paid when you book online, or at reception when you walk in. The online advance is non-refundable.</dd></div>
+      <div><dt>Doctors' hours</dt><dd><strong>9 AM to 5 PM</strong>Monday to Saturday, with a lunch break from 1 PM to 2 PM. Closed on Sundays.</dd></div>
+      <div><dt>Ways to pay</dt><dd><strong>UPI, card or cash</strong>Cash at our counters. Your receipts stay in your account under Bills.</dd></div>
+      <div><dt>Emergency</dt><dd><strong>Call 112</strong>For severe chest pain or trouble breathing, call now. Do not wait for an appointment.</dd></div>
+    </dl>
+  </div>
+</section>
+{% endblock %}
+{% block footer %}<footer class="foot"><div class="wrap"><strong class="brand">{{ CLINIC_NAME }}</strong>
+  <nav aria-label="Footer"><a href="{% url 'book' %}">Book an appointment</a><a href="{% url 'login' %}">Patient login</a><a href="{% url 'register' %}">Create account</a><a href="{% url 'staff_login' %}">Staff login</a></nav></div></footer>{% endblock %}

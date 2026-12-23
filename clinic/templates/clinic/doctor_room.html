@@ -1,0 +1,30 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Doctor{% endblock %}
+{% block content %}
+{% include 'clinic/_find_record.html' %}
+{% if not doctor %}<p class="notice">Your login is not linked to a doctor yet. Ask the administrator to set it.</p>{% else %}
+<div data-live>
+<h1>{{ doctor.name }}<small class="sub">{{ doctor.specialty }}</small></h1>
+<form method="post" action="{% url 'doctor_light' %}" class="actions switch" aria-label="Light at reception">{% csrf_token %}
+  <button name="light" value="hold" class="hold" aria-pressed="{% if doctor.sending %}false{% else %}true{% endif %}">Hold patients</button>
+  <button name="light" value="send" class="send" aria-pressed="{% if doctor.sending %}true{% else %}false{% endif %}">Send patients</button>
+  <span class="muted">Reception sees: {% if doctor.sending %}send patients in{% else %}hold the patients{% endif %}</span></form>
+<div class="split">
+<div><h2>Patients for you now</h2>
+  {% for a in ready %}
+  <article class="visit">
+    <header><h3><span class="token">{{ a.token }}</span> <span class="num">{{ a.patient.uid }}</span> {{ a.patient.name }}, age {{ a.patient.age }}</h3>{% if a.reports_ready %}<span class="tag waiting">Lab reports ready</span>{% endif %}</header>
+    {% if a.date != today %}<p class="muted">Visit from {{ a.date|date:"j M Y" }}</p>{% endif %}
+    <p class="reason">{{ a.reason }}</p>
+    {% include 'clinic/_allergies.html' with patient=a.patient %}
+    {% if a.vitals %}<p class="readings">{% for label, value in a.vitals.readings %}<span>{{ label }} <b>{{ value }}</b></span> {% endfor %}</p>{% endif %}
+    <a class="button{% if forloop.first %} primary{% endif %}" href="{% url 'consultation' a.pk %}">Open file</a>
+  </article>
+  {% empty %}<p class="muted">Nobody yet. Patients appear here when the staff nurse forwards them.</p>{% endfor %}
+</div>
+<aside>{% for title, visits, link in others %}{% if visits %}<h2>{{ title }}</h2>
+  <ul class="plain">{% for a in visits %}<li>{% if link %}<a href="{% url 'consultation' a.pk %}">{{ a.token }} {{ a.patient.name }}</a>{% else %}{{ a.token }}{% if not a.token %}{{ a.start_time|date:"g:i A" }}{% endif %} {{ a.patient.name }}{% endif %}</li>{% endfor %}</ul>{% endif %}{% endfor %}</aside>
+</div>
+</div>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

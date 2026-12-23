@@ -1,0 +1,19 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Staff account{% endblock %}{% block width %}narrow{% endblock %}
+{% block content %}
+<p><a href="{% url 'staff_list' %}">Back to staff accounts</a></p>
+<h1>{% if doctor %}{{ doctor.name }}{% else %}{{ person.first_name|default:person.get_role_display }}{% endif %}</h1>
+<p>Employee ID <b class="num">{{ person.employee_id }}</b>. {{ person.get_role_display }}{% if doctor %}, {{ doctor.specialty }}{% endif %}, mobile <span class="num">{{ person.phone }}</span>. {% if person.is_active %}Active{% else %}Disabled{% endif %}.</p>
+{% if upcoming %}<section class="attention"><h2>{{ upcoming|length }} open appointment{{ upcoming|length|pluralize }}</h2>
+  <p>Disabling or removing this doctor does not move these patients. Contact them first.</p>
+  {% for v in upcoming %}<p>{{ v.date|date:"D j M" }}{% if v.start_time %}, {{ v.start_time|date:"g:i A" }}{% endif %}: {{ v.patient.name }}, {{ v.patient.phone }}</p>{% endfor %}</section>{% endif %}
+<h2>Change password</h2>
+<form method="post" novalidate>{% csrf_token %}{% for field in form %}{% include 'clinic/_field.html' %}{% endfor %}<button class="primary" name="action" value="password">Change password</button></form>
+{% if person != user %}
+<h2 class="gap">Access</h2>
+<form method="post">{% csrf_token %}
+  {% if person.is_active %}<p>A disabled account cannot log in. You can enable it again.</p><button name="action" value="disable">Disable account</button>
+  {% else %}<button name="action" value="enable">Enable account</button>{% endif %}</form>
+<details class="past gap"><summary>Remove this account</summary><p>It disappears from the staff list and cannot be brought back. Past payments and notes are kept.</p>
+<form method="post">{% csrf_token %}<button class="danger" name="action" value="remove">Remove account</button></form></details>{% endif %}
+{% endblock %}

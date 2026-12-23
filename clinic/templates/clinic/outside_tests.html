@@ -1,0 +1,17 @@
+{% extends 'clinic/base.html' %}
+{% block title %}Lab test lists{% endblock %}
+{% block content %}
+<h1>Lab tests for outside labs</h1>
+<p>Ask for the patient card, check the name, and type the ID from the card to print the list.</p>
+{% for visit, tests in waiting %}
+<article class="lab">
+  <h2>{{ visit.patient.name }}</h2>
+  <p>{{ tests|length }} test{{ tests|length|pluralize }}, prescribed by {{ visit.doctor.name }} on {{ visit.date|date:"j M Y" }}</p>
+  <form method="post" class="actions">{% csrf_token %}<input type="hidden" name="visit" value="{{ visit.pk }}">
+    <label for="uid-{{ visit.pk }}">ID on the card</label><input class="short" id="uid-{{ visit.pk }}" name="uid" maxlength="12" autocomplete="off" required>
+    <button class="primary">Confirm and print</button></form>
+</article>
+{% empty %}<p class="muted">No lists to print.</p>{% endfor %}
+{% if printed %}<h2>Printed today</h2>
+{% for visit, tests in printed %}<p><a href="{% url 'outside_slip' visit.pk %}">{{ visit.patient.name }}, print again</a></p>{% endfor %}{% endif %}
+{% endblock %}
