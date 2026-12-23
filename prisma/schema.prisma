@@ -1,0 +1,709 @@
+// MediSlot schema — CP1 scope: identity, sessions, MFA, step-up, rate limits, audit (insert-only), alerts.
+// Later checkpoints add scheduling, clinical, billing and payment models (see docs/DESIGN.md §4).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  PATIENT
+  RECEPTIONIST
+  NURSE
+  DOCTOR
+  ADMIN
+  DEV_INSPECTOR // dev-only outbox viewer; never a product role (DESIGN §14, N4)
+}
+
+enum UserStatus {
+  PENDING_SETUP
+  ACTIVE
+  DISABLED
+}
+
+enum SessionState {
+  MFA_PENDING
+  MFA_ENROLL_REQUIRED
+  /// Patient signed in with the temporary password Medimo emailed; may only finish setup (DESIGN 20).
+  SETUP_REQUIRED
+  ACTIVE
+}
+
+enum AuthTokenPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  STAFF_SETUP
+  MFA_REENROLL
+}
+
+enum Sex {
+  FEMALE
+  MALE
+  OTHER
+  UNDISCLOSED
+}
+
+enum IdDocumentType {
+  AADHAAR
+  PASSPORT
+  DRIVING_LICENCE
+  VOTER_ID
+  PAN
+  OTHER
+}
+
+enum ApprovalStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  EXECUTED
+  CANCELLED
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  id                        String     @id @default(uuid(7)) @db.Uuid
+  email                     String     @unique @db.Citext
+  emailVerifiedAt           DateTime?  @db.Timestamptz(3)
+  passwordHash              String?
+  /// Set while the password is a temporary one emailed by Medimo; null once the patient chose their own.
+  tempPasswordExpiresAt     DateTime?  @db.Timestamptz(3)
+  role                      Role
+  status                    UserStatus @default(ACTIVE)
+  totpSecretEnc             String?
+  totpEnabled               Boolean    @default(false)
+  totpLastUsedStep          BigInt?
+  pinHash                   String?
+  pinFailedCount            Int        @default(0)
+  pinLockedAt               DateTime?  @db.Timestamptz(3)
+  onlineBookingBlockedUntil DateTime?  @db.Timestamptz(3)
+  createdByUserId           String?    @db.Uuid
+  setupCompletedAt          DateTime?  @db.Timestamptz(3)
+  mfaResetByUserId          String?    @db.Uuid
+  mfaResetAt                DateTime?  @db.Timestamptz(3)
+  lastLoginAt               DateTime?  @db.Timestamptz(3)
+  createdAt                 DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime   @updatedAt @db.Timestamptz(3)
+
+  sessions       Session[]
+  recoveryCodes  RecoveryCode[]
+  authTokens     AuthToken[]
+  patientProfile PatientProfile?
+  staffProfile   StaffProfile?
+  doctorProfile  DoctorProfile?
+  patientIntake  PatientIntake?
+  slotHold       SlotHold?
+
+  @@map("app_user")
+}
+
+model PatientProfile {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String?   @unique @db.Uuid
+  user            User?     @relation(fields: [userId], references: [id])
+  mrn             String    @unique
+  fullName        String
+  dob             DateTime  @db.Date
+  sex             Sex
+  phone           String
+  email           String?   @db.Citext
+  createdByUserId String?   @db.Uuid
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  consents ConsentRecord[]
+  visits   Visit[]
+
+  @@index([phone])
+  @@map("patient_profile")
+}
+
+model ConsentRecord {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  patientId   String         @db.Uuid
+  patient     PatientProfile @relation(fields: [patientId], references: [id])
+  version     String
+  purposes    Json
+  grantedAt   DateTime       @default(now()) @db.Timestamptz(3)
+  grantedVia  String // SELF | RECEPTION
+  withdrawnAt DateTime?      @db.Timestamptz(3)
+
+  @@index([patientId])
+  @@map("consent_record")
+}
+
+model StaffProfile {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @unique @db.Uuid
+  user        User     @relation(fields: [userId], references: [id])
+  displayName String
+  phone       String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("staff_profile")
+}
+
+model RecoveryCode {
+  id       String    @id @default(uuid(7)) @db.Uuid
+  userId   String    @db.Uuid
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash String    @unique
+  usedAt   DateTime? @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("recovery_code")
+}
+
+model Session {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  tokenHash         String       @unique
+  userId            String       @db.Uuid
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  state             SessionState
+  rememberDevice    Boolean      @default(false)
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  lastSeenAt        DateTime     @default(now()) @db.Timestamptz(3)
+  absoluteExpiresAt DateTime     @db.Timestamptz(3)
+  mfaVerifiedAt     DateTime?    @db.Timestamptz(3)
+  clinicalReauthAt  DateTime?    @db.Timestamptz(3)
+  /// Last time the password was re-verified in this session (patient MFA enrolment needs <= 5 min).
+  passwordVerifiedAt DateTime?   @db.Timestamptz(3)
+  /// Second-factor attempts in this MFA_PENDING/enrolment session (CP1-H1: max 5, then revoked).
+  mfaAttempts       Int          @default(0)
+  ip                String?
+  userAgent         String?
+  revokedAt         DateTime?    @db.Timestamptz(3)
+  revokeReason      String?
+
+  stepUpGrants StepUpGrant[]
+
+  @@index([userId])
+  @@map("session")
+}
+
+model StepUpGrant {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  sessionId  String    @db.Uuid
+  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  action     String
+  resourceId String
+  method     String // PIN | TOTP
+  expiresAt  DateTime  @db.Timestamptz(3)
+  usedAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([sessionId])
+  @@map("step_up_grant")
+}
+
+model AuthToken {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  userId    String           @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique
+  expiresAt DateTime         @db.Timestamptz(3)
+  usedAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, purpose])
+  @@map("auth_token")
+}
+
+/// Fixed-window counters (rate limits, per-user MFA failure cooldowns, per-address email caps).
+model RateLimitBucket {
+  key          String    @id
+  windowStart  DateTime  @db.Timestamptz(3)
+  count        Int
+  blockedUntil DateTime? @db.Timestamptz(3)
+
+  @@map("rate_limit_bucket")
+}
+
+/// Single-use nonces for the self-hosted challenge timing token (H3).
+model ChallengeNonce {
+  nonce     String   @id
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@map("challenge_nonce")
+}
+
+/// Append-only audit log. medislot_app: INSERT/SELECT only. Hash chaining arrives in CP5 (M2/N1).
+model AuditLog {
+  seq           BigInt   @id @default(autoincrement())
+  at            DateTime @default(now()) @db.Timestamptz(3)
+  actorUserId   String?  @db.Uuid
+  actorRole     Role?
+  action        String
+  entityType    String
+  entityId      String?
+  patientId     String?  @db.Uuid
+  ip            String?
+  sessionIdHash String?
+  details       Json     @default("{}")
+  prevHash      String?
+  hash          String?
+
+  @@index([actorUserId, at])
+  @@index([action, at])
+  @@index([patientId, at])
+  @@map("audit_log")
+}
+
+model Alert {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  type           String
+  severity       AlertSeverity
+  actorUserId    String?       @db.Uuid
+  subjectUserId  String?       @db.Uuid
+  details        Json          @default("{}")
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  acknowledgedBy String?       @db.Uuid
+  acknowledgedAt DateTime?     @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("alert")
+}
+
+/// Gap-free counters (MRN now; receipts and credit notes in CP4).
+model Counter {
+  key       String @id
+  nextValue BigInt
+
+  @@map("counter")
+}
+
+/// Patient 2-step resets performed at the front desk (PM decision on CP1-M4).
+/// ID TYPE ONLY — there is deliberately no ID-number column anywhere.
+model PatientMfaReset {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  patientUserId     String         @db.Uuid
+  performedByUserId String         @db.Uuid
+  idType            IdDocumentType
+  reasonCode        String
+  note              String?
+  approvalRequestId String?        @unique @db.Uuid
+  at                DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([patientUserId, at])
+  @@index([performedByUserId, at])
+  @@map("patient_mfa_reset")
+}
+
+/// Generic two-person approval queue (requester != approver, approver = ADMIN with fresh TOTP).
+/// CP1 uses it for over-limit patient 2-step resets; CP4 adds bill adjustments.
+model ApprovalRequest {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  type              String
+  status            ApprovalStatus @default(REQUESTED)
+  subjectUserId     String?        @db.Uuid
+  requestedByUserId String         @db.Uuid
+  approvedByUserId  String?        @db.Uuid
+  payload           Json           @default("{}")
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  decidedAt         DateTime?      @db.Timestamptz(3)
+  version           Int            @default(0)
+
+  @@index([status, createdAt])
+  @@map("approval_request")
+}
+
+/// In-app notifications (no clinical detail in title/body).
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  title     String
+  body      String
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  readAt    DateTime? @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
+  @@map("notification")
+}
+
+// ============================================================================ CP2: care & billing
+enum VisitStatus {
+  PENDING_PAYMENT
+  BOOKED
+  CONFIRMED
+  VITALS_DONE
+  WITH_DOCTOR
+  BILLING
+  CLOSED
+  CANCELLED
+  NO_SHOW
+  EXPIRED
+}
+
+enum VisitChannel {
+  ONLINE
+  WALK_IN
+}
+
+enum ServiceCategory {
+  CONSULTATION
+  TEST
+  PROCEDURE
+  SURGERY
+  ADMIN
+}
+
+enum OrderStatus {
+  ORDERED
+  RESULTED
+  DECLINED
+  NOT_PERFORMED
+  COMPLETED
+}
+
+enum BillStatus {
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum BillItemSource {
+  CLINICAL
+  ADMIN
+}
+
+enum BillItemStatus {
+  ACTIVE
+  PENDING_DOCTOR_ACK
+  REMOVED_FROM_BALANCE
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH
+  CARD_TERMINAL
+}
+
+enum PaymentStatus {
+  COMPLETED
+  VOIDED
+}
+
+model DoctorProfile {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @unique @db.Uuid
+  user        User     @relation(fields: [userId], references: [id])
+  displayName String
+  specialty   String
+  slotMinutes Int      @default(15)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  visits  Visit[]
+  intakes PatientIntake[]
+  holds   SlotHold[]
+
+  @@map("doctor_profile")
+}
+
+model Visit {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  patientId         String         @db.Uuid
+  patient           PatientProfile @relation(fields: [patientId], references: [id])
+  doctorId          String         @db.Uuid
+  doctor            DoctorProfile  @relation(fields: [doctorId], references: [id])
+  slotStart         DateTime       @db.Timestamptz(3)
+  slotEnd           DateTime       @db.Timestamptz(3)
+  channel           VisitChannel
+  status            VisitStatus
+  version           Int            @default(0)
+  holdExpiresAt     DateTime?      @db.Timestamptz(3)
+  /// Set on VITALS_DONE -> WITH_DOCTOR, never cleared; used by the care-relationship rule (H1).
+  seenAt            DateTime?      @db.Timestamptz(3)
+  reasonForVisitEnc String?
+  checkedInAt       DateTime?      @db.Timestamptz(3)
+  cancelledReason   String?
+  cancelledBy       String?
+  createdByUserId   String         @db.Uuid
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+
+  vitals       Vitals[]
+  clinicalNote ClinicalNote?
+  prescription Prescription?
+  testOrders   TestOrder[]
+  referrals    Referral[]
+  bill         Bill?
+
+  @@index([patientId, slotStart])
+  @@index([doctorId, slotStart])
+  @@index([status, slotStart])
+  @@map("visit")
+}
+
+model Vitals {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  visitId          String   @db.Uuid
+  visit            Visit    @relation(fields: [visitId], references: [id])
+  recordedByUserId String   @db.Uuid
+  systolic         Int
+  diastolic        Int
+  pulse            Int
+  spo2             Int
+  temperatureC     Decimal? @db.Decimal(4, 1)
+  weightKg         Decimal? @db.Decimal(5, 1)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([visitId])
+  @@map("vitals")
+}
+
+model ClinicalNote {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  visitId           String    @unique @db.Uuid
+  visit             Visit     @relation(fields: [visitId], references: [id])
+  doctorId          String    @db.Uuid
+  chiefComplaintEnc String?
+  examinationEnc    String?
+  diagnosisEnc      String?
+  /// Doctor-only. NEVER in a patient DTO (DESIGN §5.2).
+  internalNotesEnc  String?
+  /// Patient-visible visit summary.
+  patientSummaryEnc String?
+  signedAt          DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@map("clinical_note")
+}
+
+model Prescription {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  visitId   String    @unique @db.Uuid
+  visit     Visit     @relation(fields: [visitId], references: [id])
+  items     Json      @default("[]")
+  signedAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@map("prescription")
+}
+
+model ServiceCatalog {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  code       String          @unique
+  name       String
+  category   ServiceCategory
+  priceMinor Int
+  currency   String          @default("INR")
+  active     Boolean         @default(true)
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@map("service_catalog")
+}
+
+model TestOrder {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  visitId           String      @db.Uuid
+  visit             Visit       @relation(fields: [visitId], references: [id])
+  serviceId         String      @db.Uuid
+  orderedByDoctorId String      @db.Uuid
+  status            OrderStatus @default(ORDERED)
+  resultTextEnc     String?
+  resultedAt        DateTime?   @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([visitId])
+  @@map("test_order")
+}
+
+model Referral {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  visitId     String   @db.Uuid
+  visit       Visit    @relation(fields: [visitId], references: [id])
+  toSpecialty String
+  toFacility  String?
+  reasonEnc   String?
+  urgency     String   @default("ROUTINE")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([visitId])
+  @@map("referral")
+}
+
+model Bill {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  visitId       String     @unique @db.Uuid
+  visit         Visit      @relation(fields: [visitId], references: [id])
+  patientId     String     @db.Uuid
+  status        BillStatus @default(OPEN)
+  version       Int        @default(0)
+  subtotalMinor Int        @default(0)
+  discountMinor Int        @default(0)
+  paidMinor     Int        @default(0)
+  refundedMinor Int        @default(0)
+  currency      String     @default("INR")
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+
+  items    BillItem[]
+  payments Payment[]
+  intents  PaymentIntent[]
+
+  @@index([patientId])
+  @@map("bill")
+}
+
+model BillItem {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  billId         String         @db.Uuid
+  bill           Bill           @relation(fields: [billId], references: [id])
+  serviceId      String         @db.Uuid
+  source         BillItemSource
+  description    String
+  unitPriceMinor Int
+  qty            Int            @default(1)
+  status         BillItemStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([billId])
+  @@map("bill_item")
+}
+
+model Payment {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  billId           String        @db.Uuid
+  bill             Bill          @relation(fields: [billId], references: [id])
+  method           PaymentMethod
+  amountMinor      Int
+  receiptNo        String        @unique
+  recordedByUserId String?       @db.Uuid
+  terminalTxnRef   String?
+  approvalCode     String?
+  cardLast4        String?
+  /// The online intent this payment settled (one payment per intent).
+  intentId         String?       @unique @db.Uuid
+  status           PaymentStatus @default(COMPLETED)
+  receivedAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([billId])
+  @@map("payment")
+}
+
+/// Admin break-glass PHI access (DESIGN §5.2): reason required, 30 min, audited + alerted.
+model BreakGlassGrant {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  adminId    String   @db.Uuid
+  patientId  String   @db.Uuid
+  reasonCode String
+  reason     String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([adminId, patientId, expiresAt])
+  @@map("break_glass_grant")
+}
+
+// ============================================================================ v2: Medimo + online booking fee
+/// What a new patient told Medimo. Becomes a PatientProfile only after the patient signs in with the
+/// emailed temporary password (mailbox proven) and adds date of birth, sex and phone (DESIGN 20).
+model PatientIntake {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  userId          String        @unique @db.Uuid
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mrn             String        @unique
+  fullName        String
+  doctorId        String        @db.Uuid
+  doctor          DoctorProfile @relation(fields: [doctorId], references: [id])
+  /// AES-256-GCM; cleared once it has been copied to the booked visit.
+  reasonEnc       String?
+  consentVersion  String
+  consentPurposes Json
+  consentedAt     DateTime      @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?     @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@map("patient_intake")
+}
+
+/// A time Medimo is keeping for someone who has not signed in and paid yet: one per account,
+/// replaced by a PENDING_PAYMENT visit when they go to pay (DESIGN 20.2).
+model SlotHold {
+  userId    String        @id @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doctorId  String        @db.Uuid
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id])
+  slotStart DateTime      @db.Timestamptz(3)
+  slotEnd   DateTime      @db.Timestamptz(3)
+  expiresAt DateTime      @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@map("slot_hold")
+}
+
+enum PaymentIntentStatus {
+  CREATED
+  SUCCEEDED
+  FAILED
+  EXPIRED
+}
+
+enum PaymentPurpose {
+  BOOKING_FEE
+  BILL_BALANCE
+}
+
+model PaymentIntent {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  billId         String              @db.Uuid
+  bill           Bill                @relation(fields: [billId], references: [id])
+  patientUserId  String              @db.Uuid
+  purpose        PaymentPurpose
+  provider       String
+  amountMinor    Int
+  currency       String              @default("INR")
+  status         PaymentIntentStatus @default(CREATED)
+  providerRef    String              @unique
+  expiresAt      DateTime            @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([billId])
+  @@map("payment_intent")
+}
+
+/// Verified provider events. eventId is unique, so a redelivered webhook is a no-op.
+model WebhookEvent {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  provider   String
+  eventId    String   @unique
+  outcome    String
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("webhook_event")
+}
+
+/// Money received that has no bill balance or slot to apply to. Feeds the refund queue (CP4 UI).
+model Overpayment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  billId      String   @db.Uuid
+  paymentId   String   @unique @db.Uuid
+  amountMinor Int
+  cause       String // EXPIRED_HOLD | DUPLICATE
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("overpayment")
+}

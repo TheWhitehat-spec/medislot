@@ -1,0 +1,166 @@
+@import 'tailwindcss';
+
+/* MediSlot 2.0: pine ink and mint from the clinic, marigold only for Medimo's own light and stamp. */
+:root {
+  --bg: #edf5f2;
+  --surface: #ffffff;
+  --text: #0b2f2b;
+  --muted: #48635d;
+  --border: #c9ddd7;
+  --brand: #0f766e;
+  --brand-strong: #0b5a54;
+  --on-brand: #ffffff;
+  --ink: #0b3b36;
+  --ink-soft: #15514a;
+  --marigold: #f2a516;
+  --danger: #b3261e;
+  --on-danger: #ffffff;
+  --warn-bg: #fdf0cf;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #061c19;
+    --surface: #0d2b27;
+    --text: #e3f2ee;
+    --muted: #9dbbb4;
+    --border: #21463f;
+    --brand: #3fd0bd;
+    --brand-strong: #74e2d3;
+    --on-brand: #04211d;
+    --ink: #0a322d;
+    --ink-soft: #14463f;
+    --danger: #ff9b92;
+    --on-danger: #3a0703;
+    --warn-bg: #40320c;
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-anek), ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+h1,
+h2 {
+  font-stretch: 92%;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 3px solid var(--marigold);
+  outline-offset: 2px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.field label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 16px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand);
+  color: var(--on-brand);
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 8px 18px;
+  font-weight: 600;
+  font-size: 15px;
+  border: 0;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--brand-strong);
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.btn-danger,
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.error {
+  color: var(--danger);
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.notice {
+  background: var(--warn-bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.hp {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+a.link {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+code.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.brand {
+  color: var(--brand);
+}

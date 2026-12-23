@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+
+# Next.js / build output
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment files (only the example is committed)
+.env
+.env*
+!.env.example
+
+# Docker data volumes / local databases
+docker-data/
+.docker-data/
+pgdata/
+postgres-data/
+mailpit-data/
+*.sqlite
+*.db
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Secrets that must never be committed
+*.pem
+*.key
+secrets/
+
+# Local runtime data (embedded Postgres cluster, dev mail outbox)
+var/
+
+# Generated Prisma client (rebuilt by postinstall)
+src/generated/
+
+# Local Claude/editor session settings
+.claude/
