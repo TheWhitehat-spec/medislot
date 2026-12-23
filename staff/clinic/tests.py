@@ -903,6 +903,7 @@ class AdminOfficeTests(ConsultationBase):
     def test_create_doctor_who_can_log_in_and_be_booked(self):
         self.assertContains(self.new_staff(specialty=''), 'specialty')
         self.assertContains(self.new_staff(password2='different-1'), 'do not match')
+        self.assertContains(self.new_staff(password='short', password2='short'), 'too short')
         self.assertContains(self.new_staff(phone=self.nurse.phone), 'already exists')
         self.assertFalse(Doctor.objects.filter(name='Dr. New').exists())
         self.new_staff()

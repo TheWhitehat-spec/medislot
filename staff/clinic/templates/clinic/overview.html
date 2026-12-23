@@ -1,7 +1,7 @@
 {% extends 'clinic/base.html' %}{% load static %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<form class="actions no-print"><label for="date">Day</label><input class="short date" type="date" id="date" name="date" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"><button>Show</button></form>
+<form class="actions no-print"><label for="date">Day</label><input class="date" type="date" id="date" name="date" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"><button>Show</button></form>
 <div data-live>
 {% if record_requests %}<section class="attention gap"><h2>Emergency record requests</h2>
 {% for r in record_requests %}<form method="post" action="{% url 'answer_request' r.pk %}" class="bill">{% csrf_token %}
@@ -18,7 +18,7 @@
 <div class="scroll"><table class="money"><thead><tr><th></th><th>Online</th><th>Walk-in</th><th>Total</th></tr></thead>
 <tbody>{% for d in by_doctor %}<tr><th>{{ d.doctor__name }}, {{ d.doctor__specialty }}</th><td>{{ d.online }}</td><td>{{ d.walk_in }}</td><td>{{ d.total }}</td></tr>{% endfor %}</tbody>
 <tfoot><tr><th>Total</th><td>{{ closed.online }}</td><td>{{ closed.walk_in }}</td><td><strong>{{ closed.total }}</strong></td></tr></tfoot></table></div>
-{% if day == today %}<h2 class="gap">Patients right now</h2>
+{% if stages %}<h2 class="gap">Patients right now</h2>
 <table class="money"><tbody>{% for label, count in stages %}<tr><th>{{ label }}</th><td>{{ count }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 </div>
 {% endblock %}

@@ -56,7 +56,7 @@ def overview(request):
             ('With doctor', Appointment.objects.filter(status=S.DOCTOR).count()),
             ('At the lab', Appointment.objects.filter(status=S.LAB).count()),
             ('At the pharmacy', PharmacyOrder.objects.filter(status__in=PharmacyOrder.ACTIVE).count()),
-        ],
+        ] if day == today else [],
         'record_requests': RecordRequest.objects.filter(approved=None).select_related('patient', 'doctor__doctor'),
         # Money that arrived for a bill already settled or changed: someone may be owed a refund.
         'to_check': Payment.objects.filter(status=Payment.Status.PAID).filter(
@@ -86,16 +86,14 @@ def staff_list(request):
     if request.method == 'POST' and form.is_valid():
         d = form.cleaned_data
         with transaction.atomic():
-            if d['role'] == User.Role.ADMIN:
-                user = User.objects.create_superuser(d['phone'], d['password'], first_name=d['name'])
-            else:
-                user = User.objects.create_user(d['phone'], d['password'], role=d['role'], first_name=d['name'])
-                if d['role'] == User.Role.DOCTOR:
-                    doctor = Doctor.objects.filter(
-                        user=None, name__iexact=d['name'], specialty__iexact=d['specialty']).first()
-                    doctor = doctor or Doctor(name=d['name'], specialty=d['specialty'])
-                    doctor.user, doctor.active = user, True
-                    doctor.save()
+            create = User.objects.create_superuser if d['role'] == User.Role.ADMIN else User.objects.create_user
+            user = create(d['phone'], d['password'], role=d['role'], first_name=d['name'])
+            if d['role'] == User.Role.DOCTOR:
+                doctor = Doctor.objects.filter(
+                    user=None, name__iexact=d['name'], specialty__iexact=d['specialty']).first()
+                doctor = doctor or Doctor(name=d['name'], specialty=d['specialty'])
+                doctor.user, doctor.active = user, True
+                doctor.save()
         messages.success(request, f"Account created for {d['name']}. Their employee ID is {user.employee_id}. They log in with it under Staff.")
         return redirect('staff_list')
     return render(request, 'clinic/staff_list.html', {

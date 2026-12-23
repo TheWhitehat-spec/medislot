@@ -5,6 +5,14 @@ from django.contrib.auth.forms import AdminUserCreationForm
 from .models import Appointment, Doctor, LabTest, LabTestType, MedicalRecord, Patient, Payment, PharmacyOrder, Prescription, RecordRequest, User, Vitals
 
 
+class LookOnlyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 class PhoneUserCreationForm(AdminUserCreationForm):
     class Meta:
         model = User
@@ -45,15 +53,9 @@ class AppointmentAdmin(admin.ModelAdmin):
 
 
 @admin.register(Payment)
-class PaymentAdmin(admin.ModelAdmin):
+class PaymentAdmin(LookOnlyAdmin):
     list_display = ['id', 'appointment', 'purpose', 'method', 'amount', 'status', 'paid_at']
     list_filter = ['purpose', 'method', 'status']
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
 
 
 class PrescriptionInline(admin.TabularInline):
@@ -97,16 +99,10 @@ class PharmacyOrderAdmin(admin.ModelAdmin):
 
 
 @admin.register(RecordRequest)
-class RecordRequestAdmin(admin.ModelAdmin):
+class RecordRequestAdmin(LookOnlyAdmin):
     """Answered on the Overview page. Kept here to look back on."""
     list_display = ['created_at', 'doctor', 'patient', 'reason', 'approved', 'decided_by', 'decided_at']
     list_filter = ['approved']
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
 
     def has_delete_permission(self, request, obj=None):
         return False

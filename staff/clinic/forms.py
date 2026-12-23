@@ -202,12 +202,13 @@ class PasswordPairForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if data.get('password'):
+        password = data.get('password')
+        if password:
             try:
-                validate_password(data['password'], User(phone=data.get('phone', '')))
+                validate_password(password)
             except ValidationError as exc:
-                self.add_error('password', exc)
-            if data['password'] != data.get('password2'):
+                self.add_error('password', exc)  # this also takes it out of `data`
+            if password != data.get('password2'):
                 self.add_error('password2', 'The passwords do not match.')
         return data
 
