@@ -500,7 +500,7 @@ class WalkInDayTests(StaffTestCase):
         self.fill(self.doctor, booking.slot_times()[:1])
         self.client.logout()
         page = self.client.get(reverse('board'))
-        self.assertContains(page, 'Dr. A or Dr. B')
+        self.assertContains(page, 'Open for walk-ins')
         self.assertNotContains(page, self.ravi.name)
 
 

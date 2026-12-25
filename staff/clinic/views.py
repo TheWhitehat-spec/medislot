@@ -91,8 +91,7 @@ def home(request):
 @require_GET
 def board(request):
     """The screen at the gate. Open to everyone, and names no patients."""
-    sign, doctors = booking.notice_board()
-    return render(request, 'clinic/board.html', {'sign': sign, 'doctors': doctors, 'today': timezone.localdate()})
+    return render(request, 'clinic/board.html', {'sign': booking.notice_board(), 'today': timezone.localdate()})
 
 
 # Patient
@@ -359,7 +358,7 @@ def reception(request):
     visits = Appointment.objects.select_related('patient', 'doctor', 'vitals').order_by('id')
     paid = visits.filter(status__in=[S.CONFIRMED, *Appointment.IN_CLINIC, S.COMPLETED])  # listed all day, with where they are
     return render(request, 'clinic/reception.html', {
-        'sign': booking.notice_board()[0], 'query': query, 'results': results, 'doctors': Doctor.objects.filter(active=True), 'today': today,
+        'sign': booking.notice_board(), 'query': query, 'results': results, 'doctors': Doctor.objects.filter(active=True), 'today': today,
         'walk_ins': paid.filter(date=today, kind=Appointment.Kind.WALK_IN),
         'online': paid.filter(date__gte=today, kind=Appointment.Kind.ONLINE).order_by('date', 'start_time', 'doctor'),
         'unpaid': visits.filter(date=today, status=S.PENDING, kind=Appointment.Kind.WALK_IN),

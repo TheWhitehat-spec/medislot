@@ -49,12 +49,12 @@ def takes_walk_ins(doctor):
 
 
 def notice_board():
-    """What the board at the gate says now, and which doctors a walk-in can see."""
+    """What the board at the gate says now."""
     now = timezone.localtime()
     if now.weekday() == SUNDAY or now.time() >= CLOSING:
-        return 'Closed', []
-    doctors = [d for d in Doctor.objects.filter(active=True) if takes_walk_ins(d)]
-    return ('Open for walk-ins' if doctors else 'Online consultations only'), doctors
+        return 'Closed'
+    open_now = any(takes_walk_ins(d) for d in Doctor.objects.filter(active=True))
+    return 'Open for walk-ins' if open_now else 'Online consultations only'
 
 
 def referred_doctors(patient):
