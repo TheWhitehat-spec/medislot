@@ -5,7 +5,7 @@ import { randomToken, sha256Hex } from '../crypto/tokens';
 import type { RequestMeta } from '../http/requestMeta';
 import { sessionLimits, SETUP_SESSION_MS } from './policy';
 
-const SESSION_COOKIE = '__Host-ms_session';
+export const SESSION_COOKIE = '__Host-ms_session';
 /** Browsers treat localhost as secure, so `secure` works in development too. */
 const COOKIE = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
 

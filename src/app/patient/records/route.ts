@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { currentSession } from '@/server/auth/session';
+import { currentSession, SESSION_COOKIE } from '@/server/auth/session';
 import { db } from '@/server/db';
 import { env } from '@/server/env';
 import { staffEntry, staffLinked } from '@/server/staff/client';
@@ -14,5 +14,6 @@ export async function GET(request: NextRequest) {
   if (!me || !staffLinked()) return go('/patient');
   // First visit just paid for: make sure it is there before the patient is.
   if (!(await syncStaffQuietly(me.id))) return go('/patient?records=later');
-  return go(staffEntry(me.mrn, request.nextUrl.searchParams.get('page') === 'bills' ? 'bills' : 'visits'));
+  const page = request.nextUrl.searchParams.get('page') === 'bills' ? 'bills' : 'visits';
+  return go(staffEntry(me.mrn, page, request.cookies.get(SESSION_COOKIE)!.value));
 }

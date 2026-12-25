@@ -28,6 +28,7 @@ from .models import Appointment, Doctor, Patient, Payment, User
 
 S = Appointment.Status
 MAX_AGE = 60  # seconds a signed message or link stays valid
+MEDIMO_COOKIE = '__Host-ms_session'  # the patient's own sign-in on Medimo
 PATIENT_MARK = 'clinic_patient'  # tells Medimo's sign-out that this browser also has a session here
 
 
@@ -132,7 +133,8 @@ PAGES = {'visits': 'my_visits', 'bills': 'bills'}
 @never_cache
 @require_GET
 def enter(request):
-    """A patient already signed in to Medimo opens their record or bills. Each link works once, for a minute."""
+    """A patient already signed in to Medimo opens their record or bills. Each link works once, for a minute,
+    and only in the browser that asked for it: anywhere else it would replace the sign-in of whoever opened it."""
     if not settings.MEDIMO_SECRET:
         raise Http404
     body, _, signature = request.GET.get('token', '').partition('.')
@@ -140,7 +142,8 @@ def enter(request):
     if not hmac.compare_digest(sign('enter', body).encode(), signature.encode()):
         return back
     token = json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
-    if token['exp'] < time.time() or not cache.add(f"medimo-enter:{token['nonce']}", 1, MAX_AGE * 2):
+    browser = hashlib.sha256(request.COOKIES.get(MEDIMO_COOKIE, '').encode()).hexdigest()
+    if token['browser'] != browser or token['exp'] < time.time() or not cache.add(f"medimo-enter:{token['nonce']}", 1, MAX_AGE * 2):
         return back
     patient = Patient.objects.filter(uid=token['patient'], user__isnull=False).select_related('user').first()
     if not patient or not patient.user.from_medimo:

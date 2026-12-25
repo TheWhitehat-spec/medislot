@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import time as time_module
 from datetime import date, datetime, time, timedelta
@@ -1327,7 +1328,8 @@ class MedimoTests(ClinicTestCase):
 
     def link(self, patient='MS0000007', page='visits', nonce='n1', ttl=60):
         body = base64.urlsafe_b64encode(json.dumps(
-            {'patient': patient, 'page': page, 'nonce': nonce, 'exp': time_module.time() + ttl}).encode()).decode().rstrip('=')
+            {'patient': patient, 'page': page, 'browser': hashlib.sha256(b'meera').hexdigest(), 'nonce': nonce,
+             'exp': time_module.time() + ttl}).encode()).decode().rstrip('=')
         return f"{reverse('medimo_enter')}?token={body}.{medimo.sign('enter', body)}"
 
     def test_paid_booking_appears_at_reception_once(self):
@@ -1391,6 +1393,7 @@ class MedimoTests(ClinicTestCase):
     def test_patient_opens_only_their_own_record_and_each_link_works_once(self):
         self.call('medimo_sync', {'visits': [self.visit()]})
         link = self.link()
+        self.client.cookies[medimo.MEDIMO_COOKIE] = 'meera'
         page = self.client.get(link, follow=True)
         self.assertContains(page, 'MS0000007')
         self.assertContains(page, 'Back to my appointments')
@@ -1398,8 +1401,17 @@ class MedimoTests(ClinicTestCase):
         for bad in (link, self.link(nonce='n2', ttl=-1), self.link(nonce='n3')[:-1] + 'x',
                     self.link(self.asha.uid, nonce='n4'), self.link('MS9999999', nonce='n5')):
             browser = Client()
+            browser.cookies[medimo.MEDIMO_COOKIE] = 'meera'
             self.assertRedirects(browser.get(bad), 'http://localhost:3000/patient', fetch_redirect_response=False)
             self.assertNotIn('_auth_user_id', browser.session)
+
+    def test_a_link_from_another_browser_leaves_staff_signed_in(self):
+        self.call('medimo_sync', {'visits': [self.visit()]})
+        self.client.force_login(self.desk)
+        for other in ('', 'pranav'):
+            self.client.cookies[medimo.MEDIMO_COOKIE] = other
+            self.assertRedirects(self.client.get(self.link()), 'http://localhost:3000/patient', fetch_redirect_response=False)
+            self.assertEqual(self.client.get(reverse('reception')).status_code, 200)
 
     def test_signed_out_patients_are_sent_to_medimo(self):
         for name, there in (('home', ''), ('my_visits', '/patient/records'), ('bills', '/patient/records')):

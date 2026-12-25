@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHmac, randomUUID } from 'node:crypto';
+import { sha256Hex } from '../crypto/tokens';
 import { env } from '../env';
 
 // The staff side of MediSlot (reception, nurse, doctors, lab, pharmacy, administrator) is a separate
@@ -26,9 +27,9 @@ export async function callStaff<T>(path: '/medimo/sync/' | '/medimo/busy/', data
   return (await res.json()) as T;
 }
 
-/** A link that signs this patient in to their own record on the staff side: once, within a minute. */
-export function staffEntry(patientId: string, page: 'visits' | 'bills'): string {
-  const body = Buffer.from(JSON.stringify({ patient: patientId, page, nonce: randomUUID(), exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url');
+/** A link that signs this patient in to their own record on the staff side: once, within a minute, in the browser with this Medimo sign-in. */
+export function staffEntry(patientId: string, page: 'visits' | 'bills', session: string): string {
+  const body = Buffer.from(JSON.stringify({ patient: patientId, page, browser: sha256Hex(session), nonce: randomUUID(), exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url');
   return `/medimo/enter/?token=${body}.${sign('enter', body)}`;
 }
 
