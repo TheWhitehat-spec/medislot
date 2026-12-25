@@ -1,5 +1,9 @@
 # MediSlot
 
+[![Watch the video: one full clinic day, every role](docs/medislot-thumbnail.png)](docs/medislot-full-workflow.mp4?raw=true)
+
+**[Watch the full workflow](docs/medislot-full-workflow.mp4?raw=true)** (8 minutes, 26 MB, no sound). Two made-up patients go through every role, from booking to the final bill. Payments are in Razorpay test mode, and the clock was set to a Monday so the clinic was open.
+
 A clinic web app in two halves that work as one, at one address:
 
 - **Patient side, Medimo** (this folder): Next.js, TypeScript and PostgreSQL.
