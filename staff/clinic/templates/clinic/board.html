@@ -1,0 +1,16 @@
+{% extends 'clinic/base.html' %}{% load static %}
+{% block title %}Notice board{% endblock %}{% block page %}board{% endblock %}
+{% block content %}
+<div data-live>
+  <p>{{ today|date:"l j F Y" }}</p>
+  <h1>{{ sign }}</h1>
+  {% if doctors %}<p>You can see {% for d in doctors %}{% if not forloop.first %}{% if forloop.last %} or {% else %}, {% endif %}{% endif %}{{ d.name }}{% endfor %} without an appointment.</p>
+  {% elif sign != 'Closed' %}<p>Every doctor is fully booked today. Please book your visit online.</p>{% endif %}
+</div>
+<dl>
+  <div><dt>Monday to Wednesday</dt><dd>Online consultations. Walk-ins too, until the doctor is fully booked.</dd></div>
+  <div><dt>Thursday to Saturday</dt><dd>Walk-ins</dd></div>
+  <div><dt>Sunday</dt><dd>Closed</dd></div>
+</dl>
+{% endblock %}
+{% block scripts %}<script src="{% static 'clinic/live.js' %}"></script>{% endblock %}

@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { HONEYPOT_FIELD, TOKEN_FIELD } from '@/lib/constants';
+import { isConcern } from '@/lib/medimo';
 import { reasonField } from '@/lib/patientFields';
 import type { ServiceResult } from '@/server/auth/authService';
 import { NotFoundError, requireSession } from '@/server/auth/guards';
@@ -31,8 +32,9 @@ export async function bookAction(_prev: FormState, fd: FormData): Promise<FormSt
   const reason = reasonField.safeParse(str(fd, 'reason'));
   if (!reason.success) return { error: REASON_ERROR };
   const [doctorId, slotStart] = [str(fd, 'doctorId'), str(fd, 'slotStart')];
-  if (!slotStart) return { error: 'Pick a time first.' };
-  return thenPay(async (ctx) => bookOnline(ctx, { doctorId, slotStart, reason: reason.data, challengeToken: str(fd, TOKEN_FIELD), honeypot: str(fd, HONEYPOT_FIELD) }, await requestMeta()));
+  const concern = str(fd, 'concern');
+  if (!slotStart || !isConcern(concern)) return { error: 'Pick a time first.' };
+  return thenPay(async (ctx) => bookOnline(ctx, { doctorId, slotStart, concern, reason: reason.data, challengeToken: str(fd, TOKEN_FIELD), honeypot: str(fd, HONEYPOT_FIELD) }, await requestMeta()));
 }
 
 /** Pay for the time Medimo is keeping. The time comes from the server's own record, never the form. */

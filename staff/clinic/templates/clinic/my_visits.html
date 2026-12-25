@@ -4,6 +4,7 @@
 <div class="split">
   <div data-live>
     <h1>My visits</h1>
+    {% for d in referred %}<p class="notice">You are referred to {{ d }}. <a href="{{ MEDIMO_URL }}/patient/book">Book online</a>, or ask at reception.</p>{% endfor %}
     {% for v, steps in visits %}
     <article class="visit">
       <header><h2>{{ v.doctor.name }}, {{ v.doctor.specialty }}</h2><span class="tag {{ v.status }}">{{ v.get_status_display }}</span></header>

@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { medimoRegisterAction, medimoTimesAction } from '@/app/actions/medimo';
-import { SlotPicker, type SlotsByDay } from '@/components/SlotPicker';
+import { medimoDoctorsAction, medimoRegisterAction } from '@/app/actions/medimo';
+import { SlotPicker } from '@/components/SlotPicker';
 import { HOURS_TEXT } from '@/lib/clinic';
 import { formatTime, formatWhen, formatWhenShort } from '@/lib/format';
 import { emailField } from '@/lib/patientFields';
-import { firstName, readDoctor, readEmail, readName, urgency, type Doctor, type Field } from '@/lib/medimo';
+import { CONCERNS, firstName, hasTimes, readDoctor, readEmail, readName, urgency, type Concern, type Field, type OpenDoctor } from '@/lib/medimo';
 import { MedimoFigure, type Mood } from './MedimoFigure';
 
-type Step = Field | 'urgent' | 'confirm' | 'working' | 'done' | 'failed';
+type Step = Field | 'urgent' | 'sure' | 'confirm' | 'working' | 'done' | 'failed';
 interface Message {
   id: number;
   from: 'medimo' | 'you';
@@ -19,26 +19,27 @@ interface Message {
 interface Card {
   name: string;
   email: string;
-  doctor: Doctor | null;
   issue: string;
+  concern: Concern | '';
+  doctor: OpenDoctor | null;
   /** ISO start of the chosen slot. */
   time: string;
   /** No free time suited them: register now, choose a time after signing in. */
   timeLater: boolean;
 }
-const EMPTY: Card = { name: '', email: '', doctor: null, issue: '', time: '', timeLater: false };
+const EMPTY: Card = { name: '', email: '', issue: '', concern: '', doctor: null, time: '', timeLater: false };
 
 const GREETING =
-  'Hi, I’m Medimo, your booking assistant. Just tell me your name, your email address, which doctor you’d like to meet and your medical issue. I’ll find you a time, register you myself and send your unique patient ID and login details to your email.';
+  'Hi, I’m Medimo, your booking assistant. Just tell me your name, your email address, your medical issue and which doctor you’d like to meet. I’ll find you a time, register you myself and send your unique patient ID and login details to your email.';
 
-const ASK: Record<Exclude<Field, 'time'>, (c: Card) => string> = {
+const ASK: Record<Exclude<Field, 'doctor' | 'time'>, (c: Card) => string> = {
   name: () => 'Let’s start with your full name.',
   email: (c) => `Nice to meet you, ${firstName(c.name)}. What’s your email address? That’s where your login details will go.`,
-  doctor: () => 'Which doctor would you like to meet?',
-  issue: (c) => `And what would you like ${c.doctor?.name ?? 'the doctor'} to help you with? A sentence or two is enough.`,
+  issue: () => 'And what would you like the doctor to help you with? A sentence or two is enough.',
+  concern: () => 'Do you have a heart or lung problem? We have a specialist for each.',
 };
-const LABEL: Record<Field, string> = { name: 'Full name', email: 'Email', doctor: 'Doctor', issue: 'Concern', time: 'Time' };
-const ORDER: Field[] = ['name', 'email', 'doctor', 'issue', 'time'];
+const LABEL: Record<Field, string> = { name: 'Full name', email: 'Email', issue: 'Concern', concern: 'Heart or lungs', doctor: 'Doctor', time: 'Time' };
+const ORDER: Field[] = ['name', 'email', 'issue', 'concern', 'doctor', 'time'];
 const WORK = ['Reserving your time', 'Creating your unique patient ID', 'Setting a temporary password', 'Sending your login details'];
 
 const clock = () => Date.now();
@@ -46,11 +47,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The server refuses a form token used within 3 seconds of being issued (bot check). */
 const TOKEN_AGE_MS = 3_300;
 
-export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors: Doctor[]; challengeToken: string; devOutbox: boolean; tz: string }) {
+export function MedimoDesk({ challengeToken, devOutbox, tz }: { challengeToken: string; devOutbox: boolean; tz: string }) {
   const [step, setStep] = useState<Step>('name');
   const [card, setCard] = useState<Card>(EMPTY);
-  /** Free times for the chosen doctor; null when they could not be loaded. */
-  const [times, setTimes] = useState<SlotsByDay | null>(null);
+  /** The doctors for their concern, with free times; null when they could not be loaded. */
+  const [doctors, setDoctors] = useState<OpenDoctor[] | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     { id: 1, from: 'medimo', text: GREETING },
     { id: 2, from: 'medimo', text: ASK.name(EMPTY) },
@@ -90,6 +91,7 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
 
   function advance(c: Card) {
     const missing = ORDER.find((f) => !c[f]);
+    if (missing === 'doctor') return offerDoctors(c);
     if (missing === 'time') return c.timeLater ? review(c) : offerTimes(c);
     if (missing) return reply(ASK[missing](c), missing);
     return review(c);
@@ -98,22 +100,26 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
   const review = (c: Card) =>
     reply(`Here’s your card. If everything is right, agree to the two consents and I’ll ${c.time ? `book ${formatWhen(c.time, tz)} for you` : 'register you'}.`, 'confirm');
 
-  async function offerTimes(c: Card) {
-    const doctor = c.doctor!;
+  async function offerDoctors(c: Card) {
+    if (!c.concern) return;
     setTyping(true);
-    const found = await medimoTimesAction(doctor.id).catch(() => null);
-    setTimes(found);
-    if (!found) return reply('I couldn’t load the free times just now. Please try again in a moment.', 'time');
-    if (Object.values(found).some((d) => d?.length)) return reply(`Thank you, ${firstName(c.name)}. These are ${doctor.name}’s free times this week. Which one suits you?`, 'time');
-    return reply(
-      `${doctor.name} has no online times left this week, and next week isn’t open for booking yet. You can choose another doctor, or I can register you now and you pick a time after signing in. ${HOURS_TEXT}`,
-      'time',
-    );
+    const found = await medimoDoctorsAction(c.concern).catch(() => null);
+    setDoctors(found);
+    if (!found) return reply('I couldn’t load the doctors just now. Please try again in a moment.', 'doctor');
+    if (!found.length) return reply(`No doctors are taking online bookings right now. ${HOURS_TEXT}`, 'doctor');
+    return reply(found.length > 1 ? 'These doctors can see you. Which one would you like to meet?' : `${found[0]!.name}, our ${found[0]!.specialty.toLowerCase()}, can see you. Shall I look for a time?`, 'doctor');
+  }
+
+  function offerTimes(c: Card) {
+    const doctor = c.doctor!;
+    if (hasTimes(doctor)) return reply(`Thank you, ${firstName(c.name)}. These are ${doctor.name}’s free times. Which one suits you?`, 'time');
+    return reply(`${doctor.name} has no online times left. You can choose another doctor, or I can register you now and you pick a time after signing in. ${HOURS_TEXT}`, 'time');
   }
 
   function answer(field: Field, shown: string, patch: Partial<Card>) {
     const c = { ...card, ...patch };
-    if (field === 'doctor') Object.assign(c, { time: '', timeLater: false }); // times belong to one doctor
+    if (field === 'concern') c.doctor = null; // each concern has its own doctors
+    if (field === 'concern' || field === 'doctor') Object.assign(c, { time: '', timeLater: false }); // times belong to one doctor
     setCard(c);
     setDraft('');
     setHint(null);
@@ -131,6 +137,7 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
         return;
       }
     }
+    if (c.time && field === 'time') return void reply(`Are you sure you are available for that slot, ${formatWhen(c.time, tz)}? It can’t be changed after I send your login details.`, 'sure');
     void advance(c);
   }
 
@@ -150,7 +157,7 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
       return answer('email', email, { email });
     }
     if (step === 'doctor') {
-      const doctor = readDoctor(text, doctors);
+      const doctor = readDoctor(text, doctors ?? []) as OpenDoctor | null;
       if (!doctor) return setHint('I couldn’t match that to one doctor. Please choose from the list.');
       return answer('doctor', doctor.name, { doctor });
     }
@@ -162,23 +169,25 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
 
   function change(field: Field) {
     if (typing) return;
-    if (field === 'time') {
-      const c = { ...card, time: '', timeLater: false };
-      setCard(c);
-      void offerTimes(c);
-      return;
-    }
-    setDraft(field === 'doctor' ? '' : card[field]);
+    if (field === 'doctor' || field === 'time') return void pickAgain();
+    setDraft(field === 'concern' ? '' : card[field]);
     setHint(null);
     push('medimo', `Sure. What should I put for ${LABEL[field].toLowerCase()}?`);
     setStep(field);
+  }
+
+  /** Back to the doctors, freshly loaded: the free times may have moved on. */
+  function pickAgain() {
+    const c = { ...card, doctor: null, time: '', timeLater: false };
+    setCard(c);
+    return offerDoctors(c);
   }
 
   const work = card.time ? WORK : WORK.slice(1);
 
   async function register() {
     const { doctor, time } = card;
-    if (!doctor || !consent.treatment || !consent.billing) return;
+    if (!doctor || !card.concern || !consent.treatment || !consent.billing) return;
     setWorkDone(0);
     setStep('working');
     push(
@@ -200,6 +209,7 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
         email: card.email,
         doctorId: doctor.id,
         slotStart: time || null,
+        concern: card.concern,
         reason: card.issue,
         consent,
         challengeToken: token.current.value,
@@ -215,7 +225,9 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
       setWorkDone(work.length);
       push(
         'medimo',
-        time && result.heldUntil
+        result.kept
+          ? 'This email address was already holding a time, and a booking can’t be changed once the login details are sent. So I kept that first time. The email says which one it is.'
+          : time && result.heldUntil
           ? `Thank you! ${formatWhen(time, tz)} with ${doctor.name} is reserved for you. Please sign in, complete the payment and confirm the appointment before ${formatTime(result.heldUntil, tz)}. After that the time opens up for others.`
           : 'Thank you! You’re registered. Please sign in to pick your time, then complete the payment to confirm the appointment.',
       );
@@ -223,12 +235,11 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
         'medimo',
         `I’ve sent an email to ${card.email}. If you’re new here, it has your patient ID and a temporary password. If you already have an account, it tells you how to get back in.`,
       );
+      if (result.kept) setCard({ ...card, time: '', timeLater: false });
       setStep('done');
     } else if (result && !result.ok && result.pickAgain) {
       push('medimo', result.message);
-      const c = { ...card, time: '' };
-      setCard(c);
-      await offerTimes(c);
+      await pickAgain();
     } else {
       push('medimo', result && !result.ok ? result.message : 'I lost the connection before I could finish. Please check your internet and try again.');
       setStep('failed');
@@ -239,7 +250,7 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
     step === 'working' ? 'writing' : typing ? 'thinking' : step === 'done' ? 'happy' : step === 'urgent' || step === 'failed' ? 'concerned' : messages.length <= 2 ? 'hello' : 'listening';
   const editable = step === 'confirm' || step === 'failed';
   const talked = messages.length > 2;
-  const shown = (f: Field) => (f === 'doctor' ? card.doctor?.name : f === 'time' ? (card.time ? formatWhenShort(card.time, tz) : card.timeLater ? 'Choose after signing in' : '') : card[f]);
+  const shown = (f: Field) => (f === 'doctor' ? card.doctor?.name : f === 'concern' ? card.concern && CONCERNS[card.concern] : f === 'time' ? (card.time ? formatWhenShort(card.time, tz) : card.timeLater ? 'Choose after signing in' : step === 'done' ? 'See your email' : '') : card[f]);
 
   return (
     <div className="desk">
@@ -298,11 +309,27 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
         </div>
 
         <div className="talk-input" aria-busy={typing || step === 'working'}>
-          {(step === 'name' || step === 'email' || step === 'doctor' || step === 'issue') && (
+          {step === 'concern' && (
+            <div className="actions">
+              {(Object.keys(CONCERNS) as Concern[]).map((c) => (
+                <button key={c} type="button" className="btn btn-secondary" disabled={typing} onClick={() => answer('concern', CONCERNS[c], { concern: c })}>
+                  {CONCERNS[c]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {step === 'doctor' && !doctors?.length && (
+            <button type="button" className="btn" disabled={typing} onClick={() => void offerDoctors(card)}>
+              Try again
+            </button>
+          )}
+
+          {(step === 'name' || step === 'email' || step === 'issue' || (step === 'doctor' && !!doctors?.length)) && (
             <>
               {step === 'doctor' && (
                 <ul className="doctors">
-                  {doctors.map((d) => (
+                  {doctors!.map((d) => (
                     <li key={d.id}>
                       <button type="button" className="doctor" disabled={typing} onClick={() => answer('doctor', d.name, { doctor: d })}>
                         <strong>{d.name}</strong>
@@ -356,16 +383,11 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
           )}
 
           {step === 'time' &&
-            (times && Object.values(times).some((d) => d?.length) ? (
-              <SlotPicker key={card.doctor?.id} slotsByDay={times} tz={tz} value="" disabled={typing} onPick={(time) => answer('time', formatWhen(time, tz), { time })} />
+            (card.doctor && hasTimes(card.doctor) ? (
+              <SlotPicker key={card.doctor.id} slotsByDay={card.doctor.times} tz={tz} value="" disabled={typing} onPick={(time) => answer('time', formatWhen(time, tz), { time })} />
             ) : (
               <div className="actions">
-                {!times && (
-                  <button type="button" className="btn" disabled={typing} onClick={() => void offerTimes(card)}>
-                    Try again
-                  </button>
-                )}
-                <button type="button" className={`btn ${times ? '' : 'btn-secondary'}`} disabled={typing} onClick={() => change('doctor')}>
+                <button type="button" className="btn" disabled={typing} onClick={() => change('doctor')}>
                   Choose another doctor
                 </button>
                 <button type="button" className="btn btn-secondary" disabled={typing} onClick={() => answer('time', 'Register me, I’ll pick a time later', { timeLater: true })}>
@@ -373,6 +395,25 @@ export function MedimoDesk({ doctors, challengeToken, devOutbox, tz }: { doctors
                 </button>
               </div>
             ))}
+
+          {step === 'sure' && (
+            <div className="actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={typing}
+                onClick={() => {
+                  push('you', 'Yes, I’m available.');
+                  void review(card);
+                }}
+              >
+                Yes, I’m available
+              </button>
+              <button type="button" className="btn btn-secondary" disabled={typing} onClick={() => change('time')}>
+                Pick another time
+              </button>
+            </div>
+          )}
 
           {step === 'urgent' && (
             <div className="actions">

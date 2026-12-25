@@ -23,7 +23,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from .booking import SLOT_LENGTH
+from .booking import SLOT_LENGTH, referred_doctors
 from .models import Appointment, Doctor, Patient, Payment, User
 
 S = Appointment.Status
@@ -125,6 +125,14 @@ def busy(data):
         doctor=doctor, date__gte=timezone.localdate(), start_time__isnull=False, status__in=Appointment.OCCUPYING)
     return {'busy': [[start.isoformat(), (start + SLOT_LENGTH).isoformat()]
                      for a in taken for start in [_starts_at(a)]]}
+
+
+@_signed_post
+def referrals(data):
+    """For each of these doctors: has a doctor here referred the patient to them?"""
+    patient = Patient.objects.filter(uid=data['patient']).first()
+    referred = referred_doctors(patient) if patient else []
+    return {'referred': [_doctor(d) in referred for d in data['doctors']]}
 
 
 PAGES = {'visits': 'my_visits', 'bills': 'bills'}

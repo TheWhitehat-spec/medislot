@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { CONSENT_VERSION } from '@/lib/constants';
 import { formatTime, formatWhen } from '@/lib/format';
+import type { Concern } from '@/lib/medimo';
 import type { PatientDetails } from '@/lib/patientFields';
 import { db, type Tx } from '../db';
 import { devGateOpen, env, patientPasswordMin } from '../env';
@@ -10,7 +11,7 @@ import { createPatient, nextPatientId, registrationProblem, type Registration, t
 import { checkPasswordPolicy, hashSecret, verifySecret } from '../auth/password';
 import { TEMP_PASSWORD_MS } from '../auth/policy';
 import { createSession, revokeAllSessions, type NewSession, type SessionContext } from '../auth/session';
-import { holdSlot, requireOpenSlot, SlotUnavailableError } from '../booking/bookingService';
+import { choiceProblem, holdSlot, myHeldSlot, NEW_PATIENT, requireOpenSlot, SlotUnavailableError, type HeldSlot } from '../booking/bookingService';
 import { randomCode } from '../crypto/tokens';
 import { decryptField, encryptField } from '../crypto/fieldEncryption';
 import type { RequestMeta } from '../http/requestMeta';
@@ -30,8 +31,12 @@ interface MedimoInput extends Registration {
   doctorId: string;
   /** ISO start of the chosen time; null when the patient will pick one later. */
   slotStart: string | null;
+  concern: Concern;
   reason: string;
 }
+
+/** `kept`: this address was already holding a time, so that one stands and not the one just chosen. */
+type Registered = ServiceResult<{ heldUntil: string | null; kept: boolean }>;
 
 /** 12 random characters in groups of four, easy to copy by hand. */
 const temporaryPassword = () => randomCode(12).replace(/(.{4})(?=.)/g, '$1-');
@@ -41,7 +46,7 @@ const temporaryPassword = () => randomCode(12).replace(/(.{4})(?=.)/g, '$1-');
  * account: the owner of the mailbox finds out by email, nobody else does. That is
  * also why the time is held for existing accounts: a time that stayed free would give them away.
  */
-export async function registerWithMedimo(input: MedimoInput, meta: RequestMeta): Promise<ServiceResult<{ heldUntil: string | null }>> {
+export async function registerWithMedimo(input: MedimoInput, meta: RequestMeta): Promise<Registered> {
   try {
     return await register(input, meta);
   } catch (e) {
@@ -50,7 +55,7 @@ export async function registerWithMedimo(input: MedimoInput, meta: RequestMeta):
   }
 }
 
-async function register(input: MedimoInput, meta: RequestMeta): Promise<ServiceResult<{ heldUntil: string | null }>> {
+async function register(input: MedimoInput, meta: RequestMeta): Promise<Registered> {
   const refused = await registrationProblem(MEDIMO_FORM, input, meta);
   if (refused) return refused;
   const doctor = await db.doctorProfile.findFirst({ where: { id: input.doctorId, active: true }, select: { id: true } });
@@ -66,24 +71,33 @@ async function register(input: MedimoInput, meta: RequestMeta): Promise<ServiceR
   });
 
   // Before any email is reserved: a time that has just gone must not use up the address's daily emails.
-  if (slotStart) await db.$transaction((tx) => requireOpenSlot(tx, existing?.id ?? null, input.doctorId, slotStart));
-  const hold = async (tx: Tx, userId: string) => (slotStart ? holdSlot(tx, userId, input.doctorId, slotStart) : null);
-  const done = (until: Date | null) => ({ ok: true as const, heldUntil: until?.toISOString() ?? null });
-  const heldText = (until: Date | null) => (until && slotStart ? { when: formatWhen(slotStart, env().CLINIC_TZ), until: formatTime(until, env().CLINIC_TZ) } : null);
+  const running = existing && (await myHeldSlot(existing.id));
+  if (slotStart && !running) {
+    const problem = await choiceProblem({ ...input, slotStart }, NEW_PATIENT);
+    if (problem) return { ok: false, code: problem };
+    await db.$transaction((tx) => requireOpenSlot(tx, existing?.id ?? null, input.doctorId, slotStart));
+  }
+  const hold = (tx: Tx, userId: string) => (slotStart ? holdSlot(tx, userId, input.doctorId, slotStart) : myHeldSlot(userId, tx));
+  const done = (held: HeldSlot | null) => ({
+    ok: true as const,
+    heldUntil: held?.expiresAt ?? null,
+    kept: !!held && (held.doctorId !== input.doctorId || held.slotStart !== slotStart),
+  });
+  const heldText = (held: HeldSlot | null) => held && { when: formatWhen(held.slotStart, env().CLINIC_TZ), until: formatTime(held.expiresAt, env().CLINIC_TZ) };
 
   const unfinished = existing?.role === 'PATIENT' && existing.status === 'PENDING_SETUP' ? existing.patientIntake : null;
   if (existing && !unfinished) {
-    const until = await db.$transaction((tx) => hold(tx, existing.id));
-    const held = heldText(until);
+    const slot = await db.$transaction((tx) => hold(tx, existing.id));
+    const held = heldText(slot);
     const sent = (await reserveMail(email, 'ACCOUNT_EXISTS'))
       ? await deliverMail({
           to: email,
           subject: 'You already have a MediSlot account',
-          text: `Someone, probably you, asked Medimo to register this email address. It already has a MediSlot account, so your details were not changed.${held ? `\n\nThe time chosen was ${held.when}. It is held until ${held.until}: sign in and pay before then to confirm it.` : ''}\n\nSign in: ${env().APP_ORIGIN}/login\n\nIf this was not you, you can ignore this email.`,
+          text: `Someone, probably you, asked Medimo to register this email address. It already has a MediSlot account, so your details were not changed.${held ? `\n\nYour time is ${held.when} and can't be changed. It is held until ${held.until}: sign in and pay before then to confirm it.` : ''}\n\nSign in: ${env().APP_ORIGIN}/login\n\nIf this was not you, you can ignore this email.`,
         })
       : true;
     await audit({ action: 'REGISTER_DUPLICATE', entityType: 'user', entityId: existing.id, details: { via: 'MEDIMO' } }, meta);
-    return sent ? done(until) : { ok: false, code: 'MAIL_FAILED' };
+    return sent ? done(slot) : { ok: false, code: 'MAIL_FAILED' };
   }
 
   // Reserved before the new password is saved: past the limit, the one already in the inbox keeps working.
@@ -91,13 +105,13 @@ async function register(input: MedimoInput, meta: RequestMeta): Promise<ServiceR
 
   const tempPasswordExpiresAt = new Date(Date.now() + TEMP_PASSWORD_MS);
   let mrn: string;
-  let until: Date | null;
+  let held: HeldSlot | null;
   try {
-    [mrn, until] = await db.$transaction(async (tx) => {
+    [mrn, held] = await db.$transaction(async (tx) => {
       if (existing && unfinished) {
         await tx.user.update({ where: { id: existing.id }, data: { passwordHash, tempPasswordExpiresAt } });
         await revokeAllSessions(existing.id, 'TEMP_PASSWORD_REISSUED', tx);
-        await tx.patientIntake.update({ where: { id: unfinished.id }, data: intakeData(unfinished.id, input) });
+        if (!running) await tx.patientIntake.update({ where: { id: unfinished.id }, data: intakeData(unfinished.id, input) });
         await audit({ action: 'MEDIMO_LOGIN_REISSUED', entityType: 'user', entityId: existing.id }, meta, tx);
         return [unfinished.mrn, await hold(tx, existing.id)] as const;
       }
@@ -117,8 +131,8 @@ async function register(input: MedimoInput, meta: RequestMeta): Promise<ServiceR
     const first = await db.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
     return done(await db.$transaction((tx) => hold(tx, first.id)));
   }
-  const sent = await deliverMail(loginDetailsMail({ to: email, fullName: input.fullName, patientId: mrn, password, origin: env().APP_ORIGIN, held: heldText(until) }));
-  return sent ? done(until) : { ok: false, code: 'MAIL_FAILED' };
+  const sent = await deliverMail(loginDetailsMail({ to: email, fullName: input.fullName, patientId: mrn, password, origin: env().APP_ORIGIN, held: heldText(held) }));
+  return sent ? done(held) : { ok: false, code: 'MAIL_FAILED' };
 }
 
 function intakeData(id: string, input: MedimoInput) {

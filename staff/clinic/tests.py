@@ -33,13 +33,13 @@ class CalendarTests(SimpleTestCase):
         self.assertNotIn(time(13, 30), slots)
         self.assertIn(time(14), slots)
 
-    def test_five_days_never_into_next_week(self):
-        expected = {0: 5, 1: 5, 2: 4, 3: 3, 4: 2, 5: 1, 6: 0}
-        for weekday, count in expected.items():
-            self.assertEqual(len(booking.bookable_dates(MONDAY + timedelta(days=weekday))), count, weekday)
+    def test_online_days_are_monday_to_wednesday_this_week_and_next(self):
+        for weekday, count in {0: 6, 1: 5, 2: 4, 3: 3, 4: 3, 5: 3, 6: 3}.items():
+            days = booking.online_dates(MONDAY + timedelta(days=weekday))
+            self.assertEqual((len(days), max(d.weekday() for d in days)), (count, 2), weekday)
 
     def test_year_boundary_week(self):
-        self.assertEqual(booking.bookable_dates(date(2026, 12, 30))[-1], date(2027, 1, 2))
+        self.assertEqual(booking.online_dates(date(2026, 12, 30))[-1], date(2027, 1, 6))
 
     def test_phone_formats(self):
         for raw in ('9876543210', '+91 98765 43210', '09876543210', '919876543210', '9198765432'):
@@ -60,7 +60,7 @@ class ClinicTestCase(TestCase):
 
     def patient(self, phone):
         user = User.objects.create_user(phone, PASSWORD)
-        return Patient.objects.create(user=user, name=f'P{phone[-1]}', dob=date(1990, 12, 22), phone=phone)
+        return Patient.objects.create(user=user, name=f'P-{phone[-1]}', dob=date(1990, 12, 22), phone=phone)
 
     def booked(self, patient=None, start=time(9), day=MONDAY, payment_id='pay_1'):
         """An online booking as Medimo hands it over: paid and confirmed."""
@@ -89,8 +89,8 @@ class BookingTests(ClinicTestCase):
             booking.reschedule(visit, MONDAY, time(11))
         Appointment.objects.filter(pk=visit.pk).update(status=S.NEEDS_SLOT)
         self.now.return_value += timedelta(hours=1)
-        for day, start in ((MONDAY, time(10)), (MONDAY, time(13)), (MONDAY, time(9)), (MONDAY + timedelta(days=7), time(9)),
-                           (MONDAY + timedelta(days=5), time(9))):  # taken, lunch, started, next week, Saturday not open yet
+        for day, start in ((MONDAY, time(10)), (MONDAY, time(13)), (MONDAY, time(9)), (MONDAY + timedelta(days=14), time(9)),
+                           (MONDAY + timedelta(days=5), time(9))):  # taken, lunch, started, too far ahead, Saturday is for walk-ins
             visit.refresh_from_db()
             with self.assertRaises(booking.BookingError):
                 booking.reschedule(visit, day, start)
@@ -447,6 +447,63 @@ class AllergyWarningTests(ConsultationBase):
         self.assertEqual(self.visit.status, S.COMPLETED)
 
 
+class WalkInDayTests(StaffTestCase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.desk)
+
+    def fill(self, doctor, times):
+        for start in times:
+            Appointment.objects.create(patient=self.ravi, doctor=doctor, kind='online', status=S.CONFIRMED,
+                                       date=timezone.localdate(), start_time=start, reason='Cough')
+
+    def board(self):
+        return self.client.get(reverse('board')).context['sign']
+
+    def walk_in(self, doctor):
+        return self.client.post(reverse('patient', args=[self.asha.uid]), {'doctor': doctor.pk, 'reason': 'Cough'}, follow=True)
+
+    def test_online_day_takes_walk_ins_until_fully_booked(self):
+        self.assertEqual(self.board(), 'Open for walk-ins')  # nobody has booked
+        self.fill(self.doctor, booking.slot_times()[:-1])
+        self.assertTrue(booking.takes_walk_ins(self.doctor))
+        self.fill(self.doctor, booking.slot_times()[-1:])
+        self.assertContains(self.walk_in(self.doctor), 'fully booked online today')
+        self.assertFalse(self.asha.appointments.exists())
+        self.assertEqual(self.board(), 'Open for walk-ins')  # Dr. B is still free
+        self.fill(self.other, booking.slot_times())
+        self.assertEqual(self.board(), 'Online consultations only')
+        self.assertContains(self.client.get(reverse('reception')), 'Online consultations only')
+
+    def test_unbooked_times_that_have_passed_do_not_count(self):
+        self.now.return_value += timedelta(hours=4)  # noon
+        self.fill(self.doctor, [t for t in booking.slot_times() if t > time(12)])
+        self.assertFalse(booking.takes_walk_ins(self.doctor))
+
+    def test_a_new_patient_is_not_created_when_the_doctor_is_full(self):
+        self.fill(self.doctor, booking.slot_times())
+        page = self.post('walk_in', name='Old Raju', dob='1950-05-05', phone='9811111111', doctor=self.doctor.pk, reason='Cough')
+        self.assertContains(page, 'fully booked online today')
+        self.assertFalse(Patient.objects.filter(name='Old Raju').exists())
+
+    def test_walk_in_days_sunday_and_closing_time(self):
+        self.now.return_value += timedelta(days=3)  # Thursday
+        self.fill(self.doctor, booking.slot_times())
+        self.assertTrue(booking.takes_walk_ins(self.doctor))
+        self.now.return_value += timedelta(hours=9)
+        self.assertEqual(self.board(), 'Closed')
+        self.now.return_value += timedelta(days=3, hours=-9)
+        self.assertEqual(self.board(), 'Closed')
+        self.assertContains(self.walk_in(self.doctor), 'closed on Sunday')
+
+    def test_board_needs_no_sign_in_and_names_no_patient(self):
+        self.fill(self.doctor, booking.slot_times()[:1])
+        self.client.logout()
+        page = self.client.get(reverse('board'))
+        self.assertContains(page, 'Dr. A or Dr. B')
+        self.assertNotContains(page, self.ravi.name)
+
+
 class ConsultationTests(ConsultationBase):
     def test_close_sends_prescription_to_pharmacy_and_record(self):
         self.assertContains(self.client.get(reverse('doctor_room')), self.url)
@@ -470,6 +527,26 @@ class ConsultationTests(ConsultationBase):
         self.save(action='close', clinical_notes='Murmur heard', outcome='hospital', referral_details='City Heart, cardiology')
         for text in ('Murmur heard', 'Refer to another hospital', 'City Heart'):
             self.assertIn(text, self.record_text())
+
+    def test_another_doctor_only_by_referral_and_once(self):
+        def ask():
+            self.client.force_login(self.desk)
+            page = self.client.post(reverse('patient', args=[self.asha.uid]), {'doctor': self.other.pk, 'reason': 'Breathing'}, follow=True)
+            return page, self.asha.appointments.filter(doctor=self.other).exclude(status=S.CANCELLED).count()
+        self.assertContains(ask()[0], 'needs a referral')
+        self.client.force_login(self.doc_user)
+        self.assertContains(self.save(action='close', outcome='doctor', referral_details='Wheezing'), 'Choose the doctor')
+        self.save(action='close', outcome='doctor', refer_to=self.other.pk, referral_details='Wheezing')
+        self.assertIn('Refer to another doctor here: Dr. B (Pulmonologist). Wheezing', self.record_text())
+        self.client.force_login(self.asha.user)
+        self.assertContains(self.client.get(reverse('my_visits')), 'You are referred to Dr. B')
+        self.assertEqual(ask()[1], 1)
+        self.assertEqual(booking.referred_doctors(self.asha), [])
+        self.assertContains(ask()[0], 'needs a referral')
+
+    def test_a_doctor_is_kept_only_with_a_referral_to_a_doctor(self):
+        self.save(action='save', outcome='hospital', refer_to=self.other.pk, referral_details='City Heart')
+        self.assertIsNone(MedicalRecord.objects.get().refer_to)
 
     def test_closed_visit_is_locked_until_approved_and_reopened_same_day(self):
         self.save(METOPROLOL, action='close')
@@ -1375,6 +1452,16 @@ class MedimoTests(ClinicTestCase):
         answer = self.call('medimo_sync', {'visits': [self.visit(start='2026-12-21T04:30:00Z')]}).json()
         self.assertEqual(answer['visits'][self.REF]['status'], 'needs_slot')
         self.assertTrue(Appointment.objects.get(medimo_ref=self.REF).paid_payment)
+
+    def test_medimo_hears_about_a_referral(self):
+        self.call('medimo_sync', {'visits': [self.visit()]})
+        gp = Doctor.objects.create(name='Dr. G', specialty='General Physician')
+        ask = lambda: self.call('medimo_referrals', {'patient': 'MS0000007', 'doctors': [
+            {'name': 'Dr. A', 'specialty': 'Cardiologist'}, {'name': 'Dr. G', 'specialty': 'General Physician'}, {'name': 'X', 'specialty': 'Y'}]})
+        self.assertEqual(ask().json()['referred'], [False, False, False])
+        Appointment.objects.update(status=S.COMPLETED, closed_at=MONDAY_8AM)
+        MedicalRecord.objects.create(appointment=Appointment.objects.get(), outcome='doctor', refer_to=gp)
+        self.assertEqual(ask().json()['referred'], [False, True, False])
 
     def test_unknown_doctor_is_reported_not_guessed(self):
         answer = self.call('medimo_sync', {'visits': [self.visit(doctor={'name': 'Dr. Z', 'specialty': 'Skin'})]}).json()

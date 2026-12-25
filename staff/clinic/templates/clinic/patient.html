@@ -5,6 +5,7 @@
 <div>
   <h1><span class="num">{{ patient.uid }}</span> {{ patient.name }}</h1>
   <p>Age {{ patient.age }}, born {{ patient.dob|date:"j M Y" }}, {{ patient.phone }}</p>
+  {% for d in referred %}<p class="notice">Referred to {{ d }} by the doctor. You can add that visit.</p>{% endfor %}
   {% for v in visits %}
   <article class="visit">
     <header><h2>{{ v.doctor.name }}, {{ v.doctor.specialty }}</h2><span class="tag {{ v.status }}">{{ v.get_status_display }}</span></header>

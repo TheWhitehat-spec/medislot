@@ -87,6 +87,14 @@ def home(request):
     return redirect('start')
 
 
+@never_cache
+@require_GET
+def board(request):
+    """The screen at the gate. Open to everyone, and names no patients."""
+    sign, doctors = booking.notice_board()
+    return render(request, 'clinic/board.html', {'sign': sign, 'doctors': doctors, 'today': timezone.localdate()})
+
+
 # Patient
 
 @patient_required
@@ -94,7 +102,7 @@ def my_visits(request, patient):
     visits = patient.appointments.exclude(status=S.CANCELLED).select_related(
         'doctor', 'pharmacy_order').prefetch_related('lab_tests')
     return render(request, 'clinic/my_visits.html', {
-        'patient': patient, 'visits': [(v, next_steps(v)) for v in visits]})
+        'patient': patient, 'referred': booking.referred_doctors(patient), 'visits': [(v, next_steps(v)) for v in visits]})
 
 
 def next_steps(visit):
@@ -351,7 +359,7 @@ def reception(request):
     visits = Appointment.objects.select_related('patient', 'doctor', 'vitals').order_by('id')
     paid = visits.filter(status__in=[S.CONFIRMED, *Appointment.IN_CLINIC, S.COMPLETED])  # listed all day, with where they are
     return render(request, 'clinic/reception.html', {
-        'query': query, 'results': results, 'doctors': Doctor.objects.filter(active=True), 'today': today,
+        'sign': booking.notice_board()[0], 'query': query, 'results': results, 'doctors': Doctor.objects.filter(active=True), 'today': today,
         'walk_ins': paid.filter(date=today, kind=Appointment.Kind.WALK_IN),
         'online': paid.filter(date__gte=today, kind=Appointment.Kind.ONLINE).order_by('date', 'start_time', 'doctor'),
         'unpaid': visits.filter(date=today, status=S.PENDING, kind=Appointment.Kind.WALK_IN),
@@ -367,11 +375,14 @@ def walk_in(request):
         d = form.cleaned_data
         duplicates = Patient.objects.filter(phone=d['phone'], dob=d['dob'])
         if not duplicates or request.POST.get('confirm_new'):
-            with transaction.atomic():
-                patient = Patient.objects.create(name=d['name'], dob=d['dob'], phone=d['phone'])
-                booking.create_walk_in(patient, d['doctor'], d['reason'])
-            messages.success(request, f'Patient ID {patient.uid} created. Take the payment to add them to the queue.')
-            return redirect('patient', patient.uid)
+            try:
+                with transaction.atomic():
+                    patient = Patient.objects.create(name=d['name'], dob=d['dob'], phone=d['phone'])
+                    booking.create_walk_in(patient, d['doctor'], d['reason'])
+                messages.success(request, f'Patient ID {patient.uid} created. Take the payment to add them to the queue.')
+                return redirect('patient', patient.uid)
+            except booking.BookingError as exc:
+                form.add_error('doctor', str(exc))
     return render(request, 'clinic/walk_in.html', {'form': form, 'duplicates': duplicates})
 
 
@@ -380,14 +391,17 @@ def patient_detail(request, uid):
     patient = get_object_or_404(Patient, uid=uid)
     form = VisitForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        booking.create_walk_in(patient, form.cleaned_data['doctor'], form.cleaned_data['reason'])
-        messages.success(request, 'Visit added. Take the payment to add them to the queue.')
-        return redirect('patient', uid)
+        try:
+            booking.create_walk_in(patient, form.cleaned_data['doctor'], form.cleaned_data['reason'])
+            messages.success(request, 'Visit added. Take the payment to add them to the queue.')
+            return redirect('patient', uid)
+        except booking.BookingError as exc:
+            form.add_error('doctor', str(exc))
     visits = patient.appointments.exclude(status=S.CANCELLED).select_related(
         'doctor', 'vitals').prefetch_related('payments')
     return render(request, 'clinic/patient.html', {
         'patient': patient, 'visits': visits, 'form': form, 'today': timezone.localdate(),
-        'days': booking.bookable_dates(), 'times': booking.slot_times(),
+        'days': booking.online_dates(), 'referred': booking.referred_doctors(patient), 'times': booking.slot_times(),
     })
 
 

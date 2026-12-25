@@ -28,8 +28,12 @@ const MESSAGES: Record<string, string> = {
   GATEWAY_DOWN: 'We could not reach Razorpay. Nothing was taken. Please try again in a moment.',
   PAYMENT_UNVERIFIED: 'We could not verify that payment. If money was taken, it will show up under My appointments.',
   HOLD_ENDED: 'We stopped holding that time because it was not paid for in time. Please pick a new one.',
+  TIME_FIXED: 'You are already holding a time, and a booking can’t be changed. Pay for that one to confirm it.',
+  SPECIALIST_ONLY: 'That doctor sees heart or lung patients while our general physician is free. Please choose another doctor.',
+  WEEK_CLOSED: 'That day isn’t open for booking right now. Please pick from the days shown.',
+  NEEDS_REFERRAL: 'You already have an appointment with another doctor. To see a second one, ask your doctor at the clinic for a referral.',
   TOO_MANY_UPCOMING: 'You can have two upcoming appointments at once. Book again after one of them.',
-  SAME_DAY_VISIT: 'You already have an appointment with this doctor that day.',
+  SAME_DAY_VISIT: 'You already have an appointment that day. It’s one online booking a day, with one doctor.',
 };
 
 export function messageFor({ code, retryAfterSec = 60 }: Failure): string {

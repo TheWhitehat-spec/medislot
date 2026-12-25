@@ -12,6 +12,7 @@
 {% if needs_slot %}<section class="attention"><h2>Paid, needs a new slot</h2>
   {% for a in needs_slot %}<p><a href="{% url 'patient' a.patient.uid %}"><b class="num">{{ a.patient.uid }}</b> {{ a.patient.name }}</a>, {{ a.doctor.name }}, {{ a.patient.phone }}</p>{% endfor %}</section>{% endif %}
 
+<p class="notice">Notice board at the gate: <strong>{{ sign }}</strong>. <a href="{% url 'board' %}">Open the board</a></p>
 {% include 'clinic/_lights.html' %}
 <h1>Booked appointments</h1>
 <div class="halves">

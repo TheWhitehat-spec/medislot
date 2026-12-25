@@ -7,6 +7,13 @@ A clinic web app in two halves that work as one, at one address:
 
 Medimo is a rule-based booking assistant: he registers a patient, helps them pick a doctor and a free time, and takes the booking fee with Razorpay in test mode. He follows a guided script and does not use an AI model.
 
+**Booking rules**
+
+- Online consultations are Monday to Wednesday. Next week opens once every doctor is full this week.
+- One online booking a day, with one doctor. It can't be changed, and seeing a second doctor needs a referral from a doctor here.
+- Medimo asks about heart and lung problems first. The cardiologist and pulmonologist see other patients only when the general physician is full.
+- Walk-ins are Thursday to Saturday, and on an online day until the doctor is fully booked. `/board/` is the notice board for the gate.
+
 A paid booking reaches reception by itself, and the staff side takes the patient from there to the nurse, doctor, lab and pharmacy.
 
 ![Medimo greets a new patient](docs/meet-medimo.jpg)

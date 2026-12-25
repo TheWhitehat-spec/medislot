@@ -11,7 +11,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 export function loginDetailsMail(d: { to: string; fullName: string; patientId: string; password: string; origin: string; held: { when: string; until: string } | null }): Mail {
   const url = `${d.origin}/login`;
   const next = d.held
-    ? `Your time, ${d.held.when}, is held until ${d.held.until}. Sign in and pay the consultation fee before then to confirm your appointment.`
+    ? `Your time, ${d.held.when}, is held until ${d.held.until} and can't be changed. Sign in and pay the consultation fee before then to confirm your appointment.`
     : 'Sign in, pick a time and pay the consultation fee to confirm your appointment.';
   const row = (label: string, value: string) =>
     `<tr><td style="padding:14px 20px;color:#4b6660;font-size:14px">${label}</td><td style="padding:14px 20px;text-align:right;font:600 18px Consolas,Menlo,monospace;color:#0b3b36">${esc(value)}</td></tr>`;

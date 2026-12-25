@@ -96,3 +96,6 @@ input.short { width:7rem; } input.date { width:11rem; } .actions label { font-we
 .allergies.has { background:#fdeceb; color:var(--bad); } .allergies.unasked { background:#fff3df; color:var(--warn); } .allergies.none { background:var(--wash); font-weight:400; }
 .allergy { margin-top:1.25rem; } .allergy legend { font-weight:600; margin-bottom:.5rem; } .allergy .actions, .allergy > .error { margin-bottom:1rem; }
 .notice p { margin:.6rem 0 0; } .notice label:has([name=allergy_ok]) { display:block; margin-top:.25rem; font-weight:600; }
+/* The board at the gate is read from a few steps away. */
+.board main { padding-top:8vh; text-align:center; font-size:1.5rem; } .board h1 { font-size:clamp(3rem,10vw,7rem); padding:.3em .2em; border-radius:16px; background:var(--sun); }
+.board dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(16rem,1fr)); gap:1.5rem; margin-top:3rem; font-size:1.15rem; } .board dt { font-weight:700; }

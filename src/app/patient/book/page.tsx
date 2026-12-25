@@ -4,23 +4,24 @@ import { ActionForm } from '@/components/ActionForm';
 import { BookingForm } from '@/components/BookingForm';
 import { Helper } from '@/components/medimo/Helper';
 import { PatientArea } from '@/components/PatientArea';
-import { BOOKING_FORM, consultationFee, freeSlots, listDoctors, myHeldSlot } from '@/server/booking/bookingService';
+import { BOOKING_FORM, consultationFee, myHeldSlot, openDoctors } from '@/server/booking/bookingService';
 import { env } from '@/server/env';
 import { pendingRequest } from '@/server/medimo/medimoService';
 import { issueChallenge } from '@/server/security/challenge';
 import { HOURS_TEXT } from '@/lib/clinic';
 import { formatMoney, formatTime, formatWhen } from '@/lib/format';
+import { CONCERNS, hasTimes, isConcern, type Concern } from '@/lib/medimo';
 
-export default async function BookPage({ searchParams }: { searchParams: Promise<{ doctor?: string | string[]; change?: string | string[] }> }) {
-  const { doctor, change } = await searchParams;
+export default async function BookPage({ searchParams }: { searchParams: Promise<{ doctor?: string | string[]; concern?: string | string[] }> }) {
+  const { doctor, concern } = await searchParams;
   return (
     <PatientArea title="Book a visit">
-      {(ctx) => <Booking userId={ctx.user.id} verified={!!ctx.user.emailVerifiedAt} wanted={typeof doctor === 'string' ? doctor : null} changing={!!(doctor || change)} />}
+      {(ctx) => <Booking userId={ctx.user.id} verified={!!ctx.user.emailVerifiedAt} wanted={typeof doctor === 'string' ? doctor : null} concern={isConcern(concern) ? concern : null} />}
     </PatientArea>
   );
 }
 
-async function Booking({ userId, verified, wanted, changing }: { userId: string; verified: boolean; wanted: string | null; changing: boolean }) {
+async function Booking({ userId, verified, wanted, concern }: { userId: string; verified: boolean; wanted: string | null; concern: Concern | null }) {
   if (!verified) {
     return (
       <p className="notice">
@@ -28,15 +29,15 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
       </p>
     );
   }
-  const [doctors, request, fee, held] = await Promise.all([listDoctors(), pendingRequest(userId), consultationFee(), myHeldSlot(userId)]);
+  const [request, fee, held] = await Promise.all([pendingRequest(userId), consultationFee(), myHeldSlot(userId)]);
   const tz = env().CLINIC_TZ;
-  const chosen = doctors.find((d) => d.id === wanted) ?? doctors.find((d) => d.id === request?.doctorId) ?? doctors[0];
-  if (!chosen || !fee) return <p className="notice">No doctors are taking online bookings right now. Please call the front desk.</p>;
-  if (held && !changing) {
+  const nobody = <p className="notice">No doctors are taking online bookings right now. Please call the front desk.</p>;
+  if (!fee) return nobody;
+  if (held) {
     return (
       <>
         <Helper title={formatWhen(held.slotStart, tz)} mood="happy">
-          I’m holding this time with {held.doctorName} until {formatTime(held.expiresAt, tz)}. Pay before then to confirm your appointment.
+          I’m holding this time with {held.doctorName} until {formatTime(held.expiresAt, tz)}. Pay before then to confirm your appointment. The time and the doctor can’t be changed.
         </Helper>
         <div className="card">
           <ActionForm action={bookHeldAction} submit={`Continue to pay ${formatMoney(fee.amountMinor, fee.currency)}`}>
@@ -46,27 +47,37 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
             </div>
           </ActionForm>
         </div>
-        <p className="mt-4">
-          <Link className="link" href="/patient/book?change=1">
-            Choose a different time or doctor
-          </Link>
+      </>
+    );
+  }
+  if (!concern) {
+    return (
+      <>
+        <Helper title="Do you have a heart or lung problem?">We have a specialist for each. Your answer shows me who can see you.</Helper>
+        <p className="flex flex-wrap gap-3">
+          {Object.entries(CONCERNS).map(([key, label]) => (
+            <Link key={key} href={`/patient/book?concern=${key}`} className="btn btn-secondary">
+              {label}
+            </Link>
+          ))}
         </p>
       </>
     );
   }
-  const slotsByDay = await freeSlots(chosen.id, { userId });
-  const open = Object.values(slotsByDay).some((d) => d?.length);
+  const doctors = await openDoctors(concern, { userId });
+  const chosen = doctors.find((d) => d.id === wanted) ?? doctors.find((d) => d.id === request?.doctorId) ?? doctors[0];
+  if (!chosen) return nobody;
   return (
     <>
-      {request && !held && (
-        <Helper title={`You asked to see ${request.doctorName}`}>I’ve filled in what you told me. Pick a time this week and pay to confirm it.</Helper>
+      {request && (
+        <Helper title={`You asked to see ${request.doctorName}`}>I’ve filled in what you told me. Pick a time and pay to confirm it.</Helper>
       )}
       <section className="book-section">
         <h2>Doctor</h2>
         <ul className="doctors">
           {doctors.map((d) => (
             <li key={d.id}>
-              <Link href={`/patient/book?doctor=${d.id}`} className="doctor" aria-current={d.id === chosen.id ? 'true' : undefined} scroll={false}>
+              <Link href={`/patient/book?concern=${concern}&doctor=${d.id}`} className="doctor" aria-current={d.id === chosen.id ? 'true' : undefined} scroll={false}>
                 <strong>{d.name}</strong>
                 <span>{d.specialty}</span>
               </Link>
@@ -74,11 +85,12 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
           ))}
         </ul>
       </section>
-      {open ? (
+      {hasTimes(chosen) ? (
         <BookingForm
           key={chosen.id}
           doctorId={chosen.id}
-          slotsByDay={slotsByDay}
+          concern={concern}
+          slotsByDay={chosen.times}
           reason={request?.reason ?? ''}
           fee={formatMoney(fee.amountMinor, fee.currency)}
           tz={tz}
@@ -86,7 +98,7 @@ async function Booking({ userId, verified, wanted, changing }: { userId: string;
         />
       ) : (
         <p className="notice">
-          {chosen.name} has no online times left this week, and next week isn’t open for booking yet. {HOURS_TEXT}
+          {chosen.name} has no online times left. {HOURS_TEXT}
         </p>
       )}
     </>

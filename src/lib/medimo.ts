@@ -1,12 +1,24 @@
 // Medimo's conversation rules: pure functions, no network. What the patient tells Medimo
 // stays on the page until they agree to be registered.
 
-export type Field = 'name' | 'email' | 'doctor' | 'issue' | 'time';
+/** Medimo asks this before offering a doctor: two of the doctors are specialists. */
+export const CONCERNS = { heart: 'Heart problem', lungs: 'Lung problem', general: 'Neither' } as const;
+export type Concern = keyof typeof CONCERNS;
+export const isConcern = (v: unknown): v is Concern => typeof v === 'string' && Object.hasOwn(CONCERNS, v);
+
+export type Field = 'name' | 'email' | 'issue' | 'concern' | 'doctor' | 'time';
 export interface Doctor {
   id: string;
   name: string;
   specialty: string;
 }
+
+/** 'YYYY-MM-DD' to that day's free times (ISO). `null` = the day is over, `[]` = fully booked. */
+export type SlotsByDay = Record<string, string[] | null>;
+export interface OpenDoctor extends Doctor {
+  times: SlotsByDay;
+}
+export const hasTimes = (d: OpenDoctor) => Object.values(d.times).some((day) => day?.length);
 
 const EMAIL = /[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}/i;
 

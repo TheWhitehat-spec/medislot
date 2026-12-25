@@ -40,7 +40,9 @@ class StaffLoginForm(AuthenticationForm):
 
 
 class VisitForm(forms.Form):
-    doctor = forms.ModelChoiceField(Doctor.objects.filter(active=True), empty_label='Choose a doctor')
+    doctor = forms.ModelChoiceField(
+        Doctor.objects.filter(active=True), empty_label='Choose a doctor',
+        help_text='Ask about heart or lung problems first. Everyone else sees the general physician, unless fully occupied.')
     reason = forms.CharField(label='Clinical requirement', max_length=2000, widget=forms.Textarea(attrs={'rows': 4}))
 
 
@@ -74,7 +76,7 @@ class WalkInForm(VisitForm):
 class ConsultationForm(forms.ModelForm):
     class Meta:
         model = MedicalRecord
-        fields = ['clinical_notes', 'diagnosis', 'treatment', 'outcome', 'referral_details']
+        fields = ['clinical_notes', 'diagnosis', 'treatment', 'outcome', 'refer_to', 'referral_details']
         widgets = {'clinical_notes': forms.Textarea(attrs={'rows': 4}), 'diagnosis': forms.Textarea(attrs={'rows': 2}),
                    'treatment': forms.Textarea(attrs={'rows': 2}), 'referral_details': forms.Textarea(attrs={'rows': 2})}
 
@@ -82,14 +84,21 @@ class ConsultationForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.completing = completing
         self.fields['outcome'].choices = [('', 'No referral'), *MedicalRecord.Outcome.choices]
+        self.fields['refer_to'].queryset = Doctor.objects.filter(active=True).exclude(pk=self.instance.appointment.doctor_id)
+        self.fields['refer_to'].empty_label = 'Only for a referral to another doctor here'
 
     def clean(self):
         data = super().clean()
+        to_doctor = data.get('outcome') == MedicalRecord.Outcome.DOCTOR
+        if not to_doctor:
+            data['refer_to'] = None
         if self.completing:
             if not (data.get('clinical_notes') or data.get('diagnosis')):
                 self.add_error('clinical_notes', 'Write clinical notes or a diagnosis before closing.')
             if data.get('outcome') and not data.get('referral_details'):
                 self.add_error('referral_details', 'Say where the patient is referred and why.')
+            if to_doctor and not data.get('refer_to'):
+                self.add_error('refer_to', 'Choose the doctor.')
         return data
 
 

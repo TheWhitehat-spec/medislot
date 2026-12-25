@@ -6,13 +6,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import waiting_room
-from .models import Appointment, LabTest, Payment
+from .models import Appointment, Doctor, LabTest, MedicalRecord, Payment
 
 S = Appointment.Status
 FIRST_SLOT, CLOSING = time(9), time(17)
 LUNCH_START, LUNCH_END = time(13), time(14)
 SLOT_LENGTH = timedelta(minutes=30)
-BOOKING_DAYS = 5
+ONLINE_DAYS = 3  # Monday, Tuesday and Wednesday. Walk-ins have the rest of the week.
 SUNDAY = 6
 
 
@@ -29,19 +29,45 @@ def slot_times():
     return slots
 
 
-def bookable_dates(today=None):
-    """Today and the next four days, never past this week's Saturday.
-
-    On Sunday this is empty: the clinic is shut and next week is not open yet.
-    """
+def online_dates(today=None):
+    """The online consultation days still ahead, this week and next."""
     today = today or timezone.localdate()
-    days = [today + timedelta(days=i) for i in range(BOOKING_DAYS)]
-    return [d for d in days if d.isocalendar()[:2] == today.isocalendar()[:2] and d.weekday() != SUNDAY]
+    monday = today - timedelta(days=today.weekday())
+    days = [monday + timedelta(weeks=week, days=i) for week in range(2) for i in range(ONLINE_DAYS)]
+    return [d for d in days if d >= today]
+
+
+def takes_walk_ins(doctor):
+    """Thursday to Saturday always. On an online day, until every time still ahead is booked."""
+    now = timezone.localtime()
+    if now.weekday() >= ONLINE_DAYS:
+        return now.weekday() != SUNDAY
+    booked = set(Appointment.objects.filter(
+        doctor=doctor, date=now.date(), kind=Appointment.Kind.ONLINE, status__in=Appointment.OCCUPYING,
+    ).values_list('start_time', flat=True))
+    return not booked or any(t > now.time() and t not in booked for t in slot_times())
+
+
+def notice_board():
+    """What the board at the gate says now, and which doctors a walk-in can see."""
+    now = timezone.localtime()
+    if now.weekday() == SUNDAY or now.time() >= CLOSING:
+        return 'Closed', []
+    doctors = [d for d in Doctor.objects.filter(active=True) if takes_walk_ins(d)]
+    return ('Open for walk-ins' if doctors else 'Online consultations only'), doctors
+
+
+def referred_doctors(patient):
+    """Doctors here this patient was referred to and has no visit with since."""
+    records = MedicalRecord.objects.filter(
+        appointment__patient=patient, appointment__status=S.COMPLETED, refer_to__active=True).select_related('appointment', 'refer_to')
+    return [r.refer_to for r in records if not patient.appointments.filter(
+        doctor=r.refer_to, created_at__gte=r.appointment.closed_at).exclude(status=S.CANCELLED).exists()]
 
 
 def check_slot(date, start):
-    if date not in bookable_dates():
-        raise BookingError('That day is not open for booking.')
+    if date not in online_dates():
+        raise BookingError('Online consultations are on Monday, Tuesday and Wednesday, this week or next.')
     if start not in slot_times():
         raise BookingError('That is not a consultation slot.')
     if timezone.make_aware(datetime.combine(date, start)) <= timezone.now():
@@ -49,9 +75,18 @@ def check_slot(date, start):
 
 
 def create_walk_in(patient, doctor, reason):
+    today = timezone.localdate()
+    if not takes_walk_ins(doctor):
+        raise BookingError('The clinic is closed on Sunday.' if today.weekday() == SUNDAY else
+                           f'{doctor.name} is fully booked online today, so there are no walk-ins. Choose another doctor.')
+    other = patient.appointments.filter(
+        date__gte=today, status__in=[S.CONFIRMED, *Appointment.IN_CLINIC, S.COMPLETED]).exclude(doctor=doctor).first()
+    if other and doctor not in referred_doctors(patient):
+        raise BookingError(f'{patient.name} already has an appointment with {other.doctor.name} on {other.date:%d %b}. '
+                           f'Seeing {doctor.name} as well needs a referral from the doctor.')
     return Appointment.objects.create(
         patient=patient, doctor=doctor, reason=reason,
-        kind=Appointment.Kind.WALK_IN, date=timezone.localdate(),
+        kind=Appointment.Kind.WALK_IN, date=today,
     )
 
 

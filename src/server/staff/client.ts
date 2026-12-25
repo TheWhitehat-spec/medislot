@@ -12,7 +12,7 @@ export const staffLinked = () => !!env().STAFF_ORIGIN;
 const sign = (purpose: 'api' | 'enter', text: string) => createHmac('sha256', env().STAFF_SHARED_SECRET!).update(`${purpose}.${text}`).digest('hex');
 
 /** Throws when the staff side is off, slow or refuses: callers decide what a patient should see. */
-export async function callStaff<T>(path: '/medimo/sync/' | '/medimo/busy/', data: object): Promise<T> {
+export async function callStaff<T>(path: '/medimo/sync/' | '/medimo/busy/' | '/medimo/referrals/', data: object): Promise<T> {
   const body = JSON.stringify(data);
   const at = String(Math.floor(Date.now() / 1000));
   const res = await fetch(env().STAFF_ORIGIN + path, {
@@ -39,6 +39,17 @@ export async function staffBusy(doctor: { displayName: string; specialty: string
   try {
     const { busy } = await callStaff<{ busy: [string, string][] | null }>('/medimo/busy/', { doctor: { name: doctor.displayName, specialty: doctor.specialty } });
     return busy && busy.map(([start, end]) => ({ slotStart: new Date(start), slotEnd: new Date(end) }));
+  } catch {
+    return [];
+  }
+}
+
+/** Which of these doctors a doctor at the clinic has referred this patient to. None if the staff side cannot be asked. */
+export async function staffReferrals<D extends { displayName: string; specialty: string }>(patientId: string, doctors: D[]): Promise<D[]> {
+  if (!staffLinked()) return [];
+  try {
+    const { referred } = await callStaff<{ referred: boolean[] }>('/medimo/referrals/', { patient: patientId, doctors: doctors.map((d) => ({ name: d.displayName, specialty: d.specialty })) });
+    return doctors.filter((_, i) => referred[i]);
   } catch {
     return [];
   }

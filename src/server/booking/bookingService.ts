@@ -1,6 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { VisitStatus } from '@/generated/prisma/enums';
+import { hasTimes, type Concern, type OpenDoctor, type SlotsByDay } from '@/lib/medimo';
 import { db, type DbOrTx, type Tx } from '../db';
 import { env, razorpayEnabled } from '../env';
 import { audit } from '../audit/audit';
@@ -8,33 +9,23 @@ import { decryptField, encryptField } from '../crypto/fieldEncryption';
 import type { RequestMeta } from '../http/requestMeta';
 import type { SessionContext } from '../auth/session';
 import type { ServiceResult } from '../auth/authService';
-import { bookableDays, clinicDate, clinicWeek, daySlots, maxUnpaidHolds, type Slot } from '../domain/slots';
+import { clinicDate, daySlots, maxUnpaidHolds, onlineWeeks, type Slot } from '../domain/slots';
 import { LIMITS, overLimit } from '../security/rateLimit';
 import { challengeProblem } from '../security/challenge';
 import { NO_ORDER_YET } from '../payments/razorpay';
-import { staffBusy } from '../staff/client';
+import { staffBusy, staffReferrals } from '../staff/client';
 
 // Online booking. A time can be kept in two ways:
 //   SlotHold (30 min): Medimo keeps it while a new patient opens the email and signs in;
 //   Visit PENDING_PAYMENT (10 min, or what is left of Medimo's hold if longer): the patient is at the checkout.
-// Both block the time for everyone else and share the unpaid cap.
+// Both block the time for everyone else and share the unpaid cap. Neither can be swapped for another time.
 export const BOOKING_FORM = 'book';
 const HOLD_MINUTES = 10;
 const MEDIMO_HOLD_MINUTES = 30;
 const MAX_UPCOMING = 2;
 
-interface Doctor {
-  id: string;
-  name: string;
-  specialty: string;
-}
-
-/** Public list: names and specialties of doctors who take bookings. */
-export async function listDoctors(): Promise<Doctor[]> {
-  const rows = await db.doctorProfile.findMany({ where: { active: true }, orderBy: { displayName: 'asc' }, select: { id: true, displayName: true, specialty: true } });
-  const atClinic = await Promise.all(rows.map(staffBusy));
-  return rows.filter((_, i) => atClinic[i]).map((d) => ({ id: d.id, name: d.displayName, specialty: d.specialty }));
-}
+/** Whose problems each specialist sees. Every other doctor sees everyone. */
+const SPECIALISTS: Record<string, Concern> = { Cardiologist: 'heart', Pulmonologist: 'lungs' };
 
 export async function consultationFee(): Promise<{ id: string; name: string; amountMinor: number; currency: string } | null> {
   const s = await db.serviceCatalog.findFirst({ where: { code: 'CONSULT', active: true }, select: { id: true, name: true, priceMinor: true, currency: true } });
@@ -46,16 +37,22 @@ const overlaps = (s: Slot, v: { slotStart: Date; slotEnd: Date }) => v.slotStart
 /** Visits that still take up their time. */
 export const LIVE = { notIn: ['CANCELLED', 'EXPIRED', 'NO_SHOW'] as VisitStatus[] };
 
-/**
- * This week's days with their free, future slots: { 'YYYY-MM-DD': [ISO start, …] }. `null` = closed (the
- * day or its last slot has passed); `[]` = fully booked. `userId`'s own hold counts as free.
- */
-export async function freeSlots(doctorId: string, opts: { userId?: string; leadMinutes?: number } = {}): Promise<Record<string, string[] | null>> {
+interface DoctorRow {
+  id: string;
+  displayName: string;
+  specialty: string;
+  slotMinutes: number;
+}
+interface Asking {
+  userId?: string;
+  leadMinutes?: number;
+}
+
+/** One doctor's free, future times on these days, or `null` if they take no bookings. `userId`'s own hold counts as free. */
+async function freeTimes(doctor: DoctorRow, days: string[], { userId, leadMinutes = 0 }: Asking): Promise<SlotsByDay | null> {
   const now = new Date();
-  const earliest = new Date(now.getTime() + (opts.leadMinutes ?? 0) * 60_000);
-  const tz = env().CLINIC_TZ;
-  const doctor = await db.doctorProfile.findFirst({ where: { id: doctorId, active: true }, select: { slotMinutes: true, displayName: true, specialty: true } });
-  if (!doctor) return {};
+  const earliest = new Date(now.getTime() + leadMinutes * 60_000);
+  const doctorId = doctor.id;
   const select = { slotStart: true, slotEnd: true } as const;
   const [visits, holds, atClinic] = await Promise.all([
     db.visit.findMany({
@@ -63,21 +60,50 @@ export async function freeSlots(doctorId: string, opts: { userId?: string; leadM
       where: { doctorId, slotEnd: { gt: now }, status: LIVE, NOT: { status: 'PENDING_PAYMENT', holdExpiresAt: { lte: now } } },
       select,
     }),
-    db.slotHold.findMany({ where: { doctorId, expiresAt: { gt: now }, ...(opts.userId && { userId: { not: opts.userId } }) }, select }),
+    db.slotHold.findMany({ where: { doctorId, expiresAt: { gt: now }, ...(userId && { userId: { not: userId } }) }, select }),
     staffBusy(doctor),
   ]);
-  if (!atClinic) return {};
+  if (!atClinic) return null;
   const taken = [...visits, ...holds, ...atClinic];
   return Object.fromEntries(
-    clinicWeek(now, tz).map((day) => {
-      const ahead = daySlots(day, doctor.slotMinutes, tz).filter((s) => s.start > earliest);
+    days.map((day) => {
+      const ahead = daySlots(day, doctor.slotMinutes, env().CLINIC_TZ).filter((s) => s.start > earliest);
       return [day, ahead.length ? ahead.filter((s) => !taken.some((v) => overlaps(s, v))).map((s) => s.start.toISOString()) : null];
     }),
   );
 }
 
-/** Free times Medimo offers: only those that leave a new patient the whole hold to sign in and pay. */
-export const timesForMedimo = (doctorId: string) => freeSlots(doctorId, { leadMinutes: MEDIMO_HOLD_MINUTES });
+/**
+ * The doctors this patient can book, with their free times. Next week opens once every doctor is full this
+ * week. A specialist is for their own kind of problem, for a patient referred to them, or for everyone
+ * while no general physician has a time left.
+ */
+export async function openDoctors(concern: Concern, asking: Asking = {}): Promise<OpenDoctor[]> {
+  const [thisWeek, nextWeek] = onlineWeeks(new Date(), env().CLINIC_TZ);
+  const rows = await db.doctorProfile.findMany({ where: { active: true }, orderBy: { displayName: 'asc' }, select: { id: true, displayName: true, specialty: true, slotMinutes: true } });
+  const [times, referred] = await Promise.all([Promise.all(rows.map((d) => freeTimes(d, [...thisWeek, ...nextWeek], asking))), asking.userId ? referredTo(asking.userId, rows) : []]);
+  const doctorsOn = (days: string[]) =>
+    rows.flatMap((d, i) => (times[i] ? [{ id: d.id, name: d.displayName, specialty: d.specialty, times: Object.fromEntries(days.map((day) => [day, times[i]![day]!])) }] : []));
+  const now = doctorsOn(thisWeek);
+  const doctors = now.some(hasTimes) ? now : doctorsOn(nextWeek);
+  const generalFree = doctors.some((d) => !SPECIALISTS[d.specialty] && hasTimes(d));
+  return doctors.filter((d) => !generalFree || (SPECIALISTS[d.specialty] ?? concern) === concern || referred.some((r) => r.id === d.id));
+}
+
+/** What Medimo offers a new patient: only times that leave them the whole hold to sign in and pay. */
+export const NEW_PATIENT: Asking = { leadMinutes: MEDIMO_HOLD_MINUTES };
+
+/** Why this patient can't choose this doctor or day, or `null` if they can. */
+export async function choiceProblem(input: { doctorId: string; slotStart: string; concern: Concern }, asking: Asking): Promise<'SPECIALIST_ONLY' | 'WEEK_CLOSED' | null> {
+  const doctor = (await openDoctors(input.concern, asking)).find((d) => d.id === input.doctorId);
+  if (!doctor) return 'SPECIALIST_ONLY';
+  return clinicDate(new Date(input.slotStart), env().CLINIC_TZ) in doctor.times ? null : 'WEEK_CLOSED';
+}
+
+async function referredTo<D extends { displayName: string; specialty: string }>(userId: string, doctors: D[]): Promise<D[]> {
+  const patient = await db.patientProfile.findUnique({ where: { userId }, select: { mrn: true } });
+  return patient ? staffReferrals(patient.mrn, doctors) : [];
+}
 
 /** Serialises everything that adds or revives a visit on one doctor's clinic day. */
 export async function lockDoctorDay(tx: Tx, doctorId: string, day: string): Promise<void> {
@@ -91,7 +117,7 @@ interface WantedSlot {
   slot: Slot;
 }
 
-/** The client names a slot; only one the server generated for this doctor and this week is accepted. */
+/** The client names a slot; only one the server generated for this doctor on an online day is accepted. */
 async function wantedSlot(client: DbOrTx, doctorId: string, slotStart: string | Date): Promise<WantedSlot | 'DOCTOR_UNAVAILABLE' | 'SLOT_TAKEN'> {
   const doctor = await client.doctorProfile.findFirst({ where: { id: doctorId, active: true }, select: { slotMinutes: true, displayName: true, specialty: true } });
   if (!doctor) return 'DOCTOR_UNAVAILABLE';
@@ -102,7 +128,7 @@ async function wantedSlot(client: DbOrTx, doctorId: string, slotStart: string | 
   const day = clinicDate(start, tz);
   const grid = daySlots(day, doctor.slotMinutes, tz);
   const slot = grid.find((s) => s.start.getTime() === start.getTime());
-  if (!slot || !bookableDays(now, tz).includes(day)) return 'SLOT_TAKEN';
+  if (!slot || !onlineWeeks(now, tz).flat().includes(day)) return 'SLOT_TAKEN';
   const atClinic = await staffBusy(doctor);
   if (!atClinic) return 'DOCTOR_UNAVAILABLE';
   return atClinic.some((v) => overlaps(slot, v)) ? 'SLOT_TAKEN' : { doctorId, day, grid, slot };
@@ -149,17 +175,20 @@ export async function requireOpenSlot(tx: Tx, userId: string | null, doctorId: s
   return w;
 }
 
-/** Keep a time for an account, replacing any it already had. Throws so the caller's transaction rolls back. */
-export async function holdSlot(tx: Tx, userId: string, doctorId: string, slotStart: string): Promise<Date> {
+/** Keep a time for an account. One it already has stays: a booking can't be changed. Throws so the caller's transaction rolls back. */
+export async function holdSlot(tx: Tx, userId: string, doctorId: string, slotStart: string): Promise<HeldSlot> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hold:${userId}`}, 0))`;
+  const running = await myHeldSlot(userId, tx);
+  if (running) return running;
   const w = await requireOpenSlot(tx, userId, doctorId, slotStart);
   const expiresAt = new Date(Math.min(Date.now() + MEDIMO_HOLD_MINUTES * 60_000, w.slot.start.getTime()));
   const data = { doctorId, slotStart: w.slot.start, slotEnd: w.slot.end, expiresAt };
-  await tx.slotHold.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+  await tx.slotHold.upsert({ where: { userId }, create: { userId, ...data }, update: data }); // the update is for one that ran out
   await audit({ action: 'SLOT_HELD', entityType: 'user', entityId: userId, details: { doctorId, via: 'MEDIMO' } }, null, tx);
-  return expiresAt;
+  return (await myHeldSlot(userId, tx))!;
 }
 
-interface HeldSlot {
+export interface HeldSlot {
   doctorId: string;
   doctorName: string;
   slotStart: string;
@@ -167,8 +196,8 @@ interface HeldSlot {
 }
 
 /** The time Medimo is keeping for this account, if it has not run out. */
-export async function myHeldSlot(userId: string): Promise<HeldSlot | null> {
-  const h = await db.slotHold.findFirst({
+export async function myHeldSlot(userId: string, client: DbOrTx = db): Promise<HeldSlot | null> {
+  const h = await client.slotHold.findFirst({
     where: { userId, expiresAt: { gt: new Date() } },
     select: { doctorId: true, slotStart: true, expiresAt: true, doctor: { select: { displayName: true } } },
   });
@@ -179,8 +208,11 @@ export async function myHeldSlot(userId: string): Promise<HeldSlot | null> {
 type Booked = ServiceResult<{ checkoutUrl: string }>;
 const checkoutUrl = (intentId: string) => `/patient/checkout/${intentId}`;
 
-export async function bookOnline(ctx: SessionContext, input: { doctorId: string; slotStart: string; reason: string; challengeToken: string; honeypot: string }, meta: RequestMeta): Promise<Booked> {
+export async function bookOnline(ctx: SessionContext, input: { doctorId: string; slotStart: string; concern: Concern; reason: string; challengeToken: string; honeypot: string }, meta: RequestMeta): Promise<Booked> {
   if (await challengeProblem(BOOKING_FORM, input)) return { ok: false, code: 'CHALLENGE_FAILED' };
+  if (await myHeldSlot(ctx.user.id)) return { ok: false, code: 'TIME_FIXED' };
+  const problem = await choiceProblem(input, { userId: ctx.user.id });
+  if (problem) return { ok: false, code: problem };
   return placeVisit(ctx, input, meta);
 }
 
@@ -205,6 +237,9 @@ async function placeVisit(ctx: SessionContext, input: { doctorId: string; slotSt
   if (typeof w === 'string') return { ok: false, code: w };
   if (!fee) return { ok: false, code: 'DOCTOR_UNAVAILABLE' };
   const { doctorId, day, slot } = w;
+  const tz = env().CLINIC_TZ;
+  const doctor = await db.doctorProfile.findUniqueOrThrow({ where: { id: doctorId }, select: { displayName: true, specialty: true } });
+  const referred = (await referredTo(userId, [doctor])).length > 0;
 
   try {
     return await db.$transaction(async (tx) => {
@@ -212,13 +247,16 @@ async function placeVisit(ctx: SessionContext, input: { doctorId: string; slotSt
       await lockDoctorDay(tx, doctorId, day);
       await releaseStaleHolds(tx, { patientId });
 
-      const mine = await tx.visit.findMany({
-        where: { patientId, status: { in: ['PENDING_PAYMENT', 'BOOKED'] }, slotStart: { gt: new Date() } },
+      const now = new Date();
+      const recent = await tx.visit.findMany({
+        where: { patientId, status: LIVE, slotEnd: { gt: new Date(now.getTime() - 86_400_000) } },
         select: { status: true, doctorId: true, slotStart: true },
       });
+      const mine = recent.filter((v) => clinicDate(v.slotStart, tz) >= clinicDate(now, tz)); // today's visits and those ahead
       if (mine.some((v) => v.status === 'PENDING_PAYMENT')) return { ok: false, code: 'HOLD_EXISTS' };
-      if (mine.length >= MAX_UPCOMING) return { ok: false, code: 'TOO_MANY_UPCOMING' };
-      if (mine.some((v) => v.doctorId === doctorId && clinicDate(v.slotStart, env().CLINIC_TZ) === day)) return { ok: false, code: 'SAME_DAY_VISIT' };
+      if (mine.some((v) => clinicDate(v.slotStart, tz) === day)) return { ok: false, code: 'SAME_DAY_VISIT' };
+      if (!referred && mine.some((v) => v.doctorId !== doctorId)) return { ok: false, code: 'NEEDS_REFERRAL' };
+      if (mine.filter((v) => v.slotStart > now).length >= MAX_UPCOMING) return { ok: false, code: 'TOO_MANY_UPCOMING' };
 
       const problem = await slotProblem(tx, w, userId);
       if (problem) return { ok: false, code: problem };

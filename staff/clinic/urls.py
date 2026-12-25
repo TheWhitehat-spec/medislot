@@ -6,8 +6,10 @@ from . import manage_views, medimo, staff_views, views
 urlpatterns = [
     path('', views.home, name='home'),
     path('staff/', views.start, name='start'),
+    path('board/', views.board, name='board'),
     path('medimo/sync/', medimo.sync, name='medimo_sync'),
     path('medimo/busy/', medimo.busy, name='medimo_busy'),
+    path('medimo/referrals/', medimo.referrals, name='medimo_referrals'),
     path('medimo/enter/', medimo.enter, name='medimo_enter'),
     path('staff/login/', views.StaffLogin.as_view(), name='staff_login'),
     path('staff/nurse/', staff_views.nurse_room, name='nurse_room'),

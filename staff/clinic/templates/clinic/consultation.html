@@ -40,6 +40,7 @@
   <p><button type="button" data-add="rx">Add another medicine</button></p>{% endif %}
 
   {% include 'clinic/_field.html' with field=form.outcome %}
+  {% include 'clinic/_field.html' with field=form.refer_to %}
   {% include 'clinic/_field.html' with field=form.referral_details %}
   {% if clashes %}<div class="notice error" role="alert"><strong>Allergy warning.</strong> This patient's list says: {{ patient.allergies }}
     {% for c in clashes %}<p>{{ c.name }}: {{ c.reason }}</p><label><input type="checkbox" name="allergy_ok" value="{{ c.name }}"> I have checked the allergy and still want to prescribe {{ c.name }}</label>{% endfor %}</div>{% endif %}

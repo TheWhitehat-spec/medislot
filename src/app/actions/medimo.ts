@@ -2,11 +2,12 @@
 
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { isConcern, type Concern, type OpenDoctor } from '@/lib/medimo';
 import { consentField, emailField, nameField, PatientSchema, reasonField } from '@/lib/patientFields';
 import { rememberDevice } from '@/server/auth/device';
 import { requireSession } from '@/server/auth/guards';
 import { setSessionCookie } from '@/server/auth/session';
-import { timesForMedimo } from '@/server/booking/bookingService';
+import { NEW_PATIENT, openDoctors } from '@/server/booking/bookingService';
 import { requestMeta } from '@/server/http/requestMeta';
 import { completeSetup, MEDIMO_FORM, registerWithMedimo } from '@/server/medimo/medimoService';
 import { issueChallenge } from '@/server/security/challenge';
@@ -18,6 +19,7 @@ const MedimoSchema = z.object({
   email: emailField,
   doctorId: z.uuid(),
   slotStart: z.iso.datetime().nullable(),
+  concern: z.custom<Concern>(isConcern),
   reason: reasonField,
   consent: consentField,
   challengeToken: z.string().max(1000),
@@ -25,19 +27,22 @@ const MedimoSchema = z.object({
 });
 
 /** `nextToken` replaces the single-use form token, so Medimo can try again in the same chat. */
-type MedimoReply = { ok: true; heldUntil: string | null; nextToken: string } | { ok: false; message: string; pickAgain?: boolean; nextToken: string };
+type MedimoReply = { ok: true; heldUntil: string | null; kept: boolean; nextToken: string } | { ok: false; message: string; pickAgain?: boolean; nextToken: string };
 
-/** This week's free times for one doctor. Public, like the doctor list: it shows times and nothing else. */
-export async function medimoTimesAction(doctorId: string): Promise<Record<string, string[] | null> | null> {
+/** The doctors for this kind of problem and their free times. Public: it shows names and times, nothing else. */
+export async function medimoDoctorsAction(concern: Concern): Promise<OpenDoctor[] | null> {
   try {
-    if (!z.uuid().safeParse(doctorId).success) return null;
+    if (!isConcern(concern)) return null;
     if (await overLimit(`times:ip:${rateKeyIp((await requestMeta()).ip)}`, LIMITS.freeTimesPerIp)) return null;
-    return await timesForMedimo(doctorId);
+    return await openDoctors(concern, NEW_PATIENT);
   } catch (e) {
     errorText(e); // writes it to the log
     return null;
   }
 }
+
+/** Refusals the patient settles by picking again. */
+const PICK_AGAIN = ['SLOT_TAKEN', 'DAY_BUSY', 'WEEK_CLOSED', 'SPECIALIST_ONLY'];
 
 export async function medimoRegisterAction(input: z.input<typeof MedimoSchema>): Promise<MedimoReply> {
   const nextToken = await issueChallenge(MEDIMO_FORM);
@@ -45,8 +50,8 @@ export async function medimoRegisterAction(input: z.input<typeof MedimoSchema>):
     const parsed = MedimoSchema.safeParse(input);
     if (!parsed.success) return { ok: false, message: 'Something on your card doesn’t look right. Please check it and try again.', nextToken };
     const r = await registerWithMedimo(parsed.data, await requestMeta());
-    if (r.ok) return { ok: true, heldUntil: r.heldUntil, nextToken };
-    return { ok: false, message: messageFor(r), pickAgain: r.code === 'SLOT_TAKEN' || r.code === 'DAY_BUSY', nextToken };
+    if (r.ok) return { ok: true, heldUntil: r.heldUntil, kept: r.kept, nextToken };
+    return { ok: false, message: messageFor(r), pickAgain: PICK_AGAIN.includes(r.code), nextToken };
   } catch (e) {
     return { ok: false, message: errorText(e), nextToken };
   }

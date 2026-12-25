@@ -1,13 +1,13 @@
 // One address for the whole clinic: staff pages, and a patient's record and bills, come from the Django
-// app at STAFF_ORIGIN. Everything else is Medimo. /medimo/sync/ and /medimo/busy/ are left out on
-// purpose: only this app's server calls those, directly.
+// app at STAFF_ORIGIN. Everything else is Medimo. /medimo/sync/, /medimo/busy/ and
+// /medimo/referrals/ are left out on purpose: only this app's server calls those, directly.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 
-const STAFF_PATH = /^\/(staff|manage|reception|admin|visits|bills|appointments|pay|webhooks|logout|static|medimo\/enter)(\/|\?|$)/;
+const STAFF_PATH = /^\/(staff|board|manage|reception|admin|visits|bills|appointments|pay|webhooks|logout|static|medimo\/enter)(\/|\?|$)/;
 
 export const isStaffPath = (url) => STAFF_PATH.test(url);
 

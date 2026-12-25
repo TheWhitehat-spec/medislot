@@ -3,4 +3,4 @@
 {% if v.record %}<dt>Diagnosis</dt><dd>{{ v.record.diagnosis|default:'Not recorded'|linebreaksbr }}</dd>
   {% if v.record.clinical_notes %}<dt>Clinical notes</dt><dd>{{ v.record.clinical_notes|linebreaksbr }}</dd>{% endif %}
   {% if v.record.treatment %}<dt>Treatment</dt><dd>{{ v.record.treatment|linebreaksbr }}</dd>{% endif %}
-  {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.get_outcome_display }}. {{ v.record.referral_details|linebreaksbr }}</dd>{% endif %}{% endif %}
+  {% if v.record.outcome %}<dt>Referral</dt><dd>{{ v.record.referral|linebreaksbr }}</dd>{% endif %}{% endif %}

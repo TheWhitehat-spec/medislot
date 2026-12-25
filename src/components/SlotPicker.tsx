@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import { formatTime } from '@/lib/format';
-
-/** `null` = the day is over, `[]` = fully booked. */
-export type SlotsByDay = Record<string, string[] | null>;
+import type { SlotsByDay } from '@/lib/medimo';
 
 const part = (day: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', ...o }).format(new Date(`${day}T00:00:00Z`));
 

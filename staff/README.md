@@ -16,6 +16,8 @@ The patient half is **Medimo** (Next.js and TypeScript, in [the folder above](..
 
 - Six staff roles, each with its own pages: reception, nurse, doctor, lab, pharmacy and administrator.
 - One queue for walk-ins and online bookings, ordered by fixed rules.
+- A notice board for the gate (`/board/`) that says whether walk-ins are open now.
+- Referrals from one doctor here to another.
 - Billing for consultations, lab tests and medicines, with receipts as images.
 - A warning when a prescribed medicine matches the patient's allergies.
 - Doctors open a record with the patient's ID while the visit is open; afterwards they need the administrator's approval.

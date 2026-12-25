@@ -56,7 +56,7 @@ def build_record(patient):
         _labelled(doc, 'Diagnosis', record and record.diagnosis)
         _labelled(doc, 'Treatment', record and record.treatment)
         if record and record.outcome:
-            _labelled(doc, 'Referral', f'{record.get_outcome_display()}. {record.referral_details}')
+            _labelled(doc, 'Referral', record.referral)
         medicines = list(record.prescriptions.all()) if record else []
         if medicines:
             doc.add_paragraph().add_run('Prescription').bold = True

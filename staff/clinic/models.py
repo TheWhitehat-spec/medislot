@@ -258,17 +258,24 @@ class MedicalRecord(models.Model):
     class Outcome(models.TextChoices):
         ADMISSION = 'admission', 'Refer for admission'
         HOSPITAL = 'hospital', 'Refer to another hospital'
+        DOCTOR = 'doctor', 'Refer to another doctor here'
 
     appointment = models.OneToOneField(Appointment, on_delete=models.PROTECT, related_name='record')
     clinical_notes = models.TextField(blank=True)
     diagnosis = models.TextField(blank=True)
     treatment = models.TextField(blank=True)
     outcome = models.CharField('referral', max_length=10, choices=Outcome.choices, blank=True)
-    referral_details = models.TextField(blank=True, help_text='Hospital, department and reason.')
+    refer_to = models.ForeignKey(
+        Doctor, null=True, blank=True, on_delete=models.SET_NULL, related_name='+', verbose_name='doctor here')
+    referral_details = models.TextField(blank=True, help_text='Where to, and the reason.')
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f'Record for {self.appointment}'
+
+    @property
+    def referral(self):
+        return f"{self.get_outcome_display()}{f': {self.refer_to}' if self.refer_to else ''}. {self.referral_details}"
 
 
 class Prescription(models.Model):

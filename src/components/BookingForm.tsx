@@ -3,12 +3,14 @@
 import { useActionState, useState } from 'react';
 import { bookAction } from '@/app/actions/booking';
 import { formatWhen } from '@/lib/format';
+import type { Concern, SlotsByDay } from '@/lib/medimo';
 import { BotCheck } from './ui';
-import { SlotPicker, type SlotsByDay } from './SlotPicker';
+import { SlotPicker } from './SlotPicker';
 
 /** Pick a day, pick a time, say why, then hold it and pay. */
 export function BookingForm({
   doctorId,
+  concern,
   slotsByDay,
   reason,
   fee,
@@ -16,6 +18,7 @@ export function BookingForm({
   challengeToken,
 }: {
   doctorId: string;
+  concern: Concern;
   slotsByDay: SlotsByDay;
   reason: string;
   fee: string;
@@ -29,6 +32,7 @@ export function BookingForm({
   return (
     <form action={action}>
       <input type="hidden" name="doctorId" value={doctorId} />
+      <input type="hidden" name="concern" value={concern} />
       <input type="hidden" name="slotStart" value={slot} />
       <BotCheck token={challengeToken} />
 
@@ -41,6 +45,16 @@ export function BookingForm({
         <label htmlFor="reason">What should the doctor know?</label>
         <textarea id="reason" name="reason" rows={3} minLength={3} maxLength={500} required value={why} onChange={(e) => setWhy(e.target.value)} />
       </section>
+
+      {slot && (
+        <fieldset key={slot} className="consents">
+          <legend>Are you sure you are available for that slot?</legend>
+          <label>
+            <input type="checkbox" required />
+            Yes, I’m available on {formatWhen(slot, tz)}. I can’t change the time or the doctor after booking.
+          </label>
+        </fieldset>
+      )}
 
       {state.error && (
         <p className="error" role="alert">

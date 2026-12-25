@@ -34,19 +34,12 @@ function toInstant(ymd: string, minutes: number, tz: string): Date {
 /** 0 = Sunday, the day the clinic is closed. */
 const weekday = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 
-/** Days open for online booking: today to Saturday of the same week, never next week. */
-export function bookableDays(now: Date, tz: string): string[] {
+/** Online days still ahead, this week's and next week's: Monday, Tuesday and Wednesday. Walk-ins have the rest. */
+export function onlineWeeks(now: Date, tz: string): [string[], string[]] {
   const today = clinicDate(now, tz);
-  // Sunday: the clinic is closed and the new week only opens on Monday.
-  if (weekday(today) === 0) return [];
-  return Array.from({ length: 7 - weekday(today) }, (_, i) => addDays(today, i));
-}
-
-/** Monday to Saturday of the open week, for display: the days already gone are shown as closed. */
-export function clinicWeek(now: Date, tz: string): string[] {
-  const open = bookableDays(now, tz);
-  if (!open.length) return [];
-  return Array.from({ length: weekday(open[0]!) - 1 }, (_, i) => addDays(open[0]!, i + 1 - weekday(open[0]!))).concat(open);
+  const monday = addDays(today, -((weekday(today) + 6) % 7));
+  const from = (n: number) => [n, n + 1, n + 2].map((i) => addDays(monday, i)).filter((day) => day >= today);
+  return [from(0), from(7)];
 }
 
 /** Every online slot of a clinic day, past ones included (capacity rules need the whole day). */
